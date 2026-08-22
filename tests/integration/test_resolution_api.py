@@ -218,6 +218,14 @@ async def test_resolution_is_idempotent_and_report_uses_full_private_context() -
         assert "ai_run_ids" not in fetched.json()
         assert "input_hash" not in fetched.json()
 
+        resumed = await client.post(
+            f"/api/v1/manager/problems/{problem_ids[0]}/questionnaire",
+            headers={**headers, "Idempotency-Key": "questionnaire-resume-completed-0001"},
+        )
+        assert resumed.status_code == 200
+        assert resumed.json()["status"] == "ANSWERED"
+        assert resumed.json()["action_plan_id"] == action_plan_id
+
         conflict = await client.post(
             f"/api/v1/manager/action-plans/{action_plan_id}/resolution",
             json={**_payload(), "completion_description": "Uma declaração diferente e válida."},

@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from httpx2 import ASGITransport, AsyncClient
+from pymongo.errors import ServerSelectionTimeoutError
 
 from app.core.config import Settings
 from app.db.mongodb import DatabaseManager
@@ -163,6 +164,37 @@ async def test_unexpected_error_is_sanitized(settings: Settings) -> None:
             "code": "INTERNAL_ERROR",
             "message": "An unexpected error occurred.",
             "request_id": "trace-500",
+        }
+    }
+    assert "sensitive" not in response.text
+
+
+async def test_database_driver_error_returns_sanitized_service_unavailable(
+    settings: Settings,
+) -> None:
+    database = FakeDatabaseManager()
+    application: FastAPI = create_app(settings, database)
+
+    @application.get("/api/v1/test-database-error")
+    async def raise_database_error() -> None:
+        raise ServerSelectionTimeoutError("sensitive internal database detail")
+
+    transport = ASGITransport(app=application, raise_app_exceptions=False)
+    async with (
+        application.router.lifespan_context(application),
+        AsyncClient(transport=transport, base_url="http://testserver") as client,
+    ):
+        response = await client.get(
+            "/api/v1/test-database-error",
+            headers={"X-Request-ID": "trace-database-503"},
+        )
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "error": {
+            "code": "SERVICE_UNAVAILABLE",
+            "message": "An essential service is temporarily unavailable.",
+            "request_id": "trace-database-503",
         }
     }
     assert "sensitive" not in response.text

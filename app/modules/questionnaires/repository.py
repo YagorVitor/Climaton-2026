@@ -146,8 +146,6 @@ class MongoQuestionnaireRepository:
         }
         existing = await self._database["questionnaires"].find_one(context_filter)
         if existing is not None:
-            if existing["idempotency_key_hash"] != idempotency_key_hash:
-                raise QuestionnaireIdempotencyConflictError
             return QuestionnaireReservation(questionnaire=_record(existing), created=False)
         document: Document = {
             "_id": ObjectId(),
@@ -178,10 +176,7 @@ class MongoQuestionnaireRepository:
             )
             if concurrent is None:
                 raise
-            if (
-                concurrent["context_hash"] != context_hash
-                or concurrent["idempotency_key_hash"] != idempotency_key_hash
-            ):
+            if concurrent["context_hash"] != context_hash:
                 raise QuestionnaireIdempotencyConflictError from None
             return QuestionnaireReservation(questionnaire=_record(concurrent), created=False)
         return QuestionnaireReservation(questionnaire=_record(document), created=True)
@@ -291,10 +286,7 @@ class MongoQuestionnaireRepository:
         if existing is None:
             raise QuestionnaireInvalidStateError
         if existing["status"] == QuestionnaireStatus.ANSWERED.value:
-            if (
-                existing.get("answers_hash") != answers_hash
-                or existing.get("answer_idempotency_key_hash") != idempotency_key_hash
-            ):
+            if existing.get("answers_hash") != answers_hash:
                 raise QuestionnaireIdempotencyConflictError
             return _record(existing)
         document = await self._database["questionnaires"].find_one_and_update(

@@ -1,6 +1,9 @@
 services:
   mongodb:
-    image: mongo:8.0
+    # MongoDB 8.x refuses to start on the local Linux 6.19 kernel because of
+    # its vendored TCMalloc. Keep the latest supported 7.0 patch pinned for a
+    # reproducible local environment until the host kernel is upgraded.
+    image: mongo:7.0.40
     restart: unless-stopped
     ports:
       - "127.0.0.1:27017:27017"

@@ -159,12 +159,12 @@ async def test_selected_problem_generates_exact_5x3_and_persists_answers_idempot
         assert all(len(question["options"]) == 3 for question in body["questions"])
         assert model.calls == [False]
 
-        conflicting_create = await client.post(
+        resumed_create = await client.post(
             f"/api/v1/manager/problems/{problem_ids[4]}/questionnaire",
             headers={**headers, "Idempotency-Key": "questionnaire-create-0002"},
         )
-        assert conflicting_create.status_code == 409
-        assert conflicting_create.json()["error"]["code"] == "IDEMPOTENCY_KEY_CONFLICT"
+        assert resumed_create.status_code == 200
+        assert resumed_create.json() == body
 
         answers = {
             "answers": [
@@ -190,10 +190,20 @@ async def test_selected_problem_generates_exact_5x3_and_persists_answers_idempot
         assert submitted.json() == submitted_again.json()
         assert submitted.json()["status"] == "ANSWERED"
         assert len(submitted.json()["answers"]) == 5
-        conflicting_answer = await client.post(
+        resumed_answer = await client.post(
             f"/api/v1/manager/questionnaires/{body['id']}/answers",
             json=answers,
             headers={**headers, "Idempotency-Key": "questionnaire-answer-0002"},
+        )
+        assert resumed_answer.status_code == 200
+        assert resumed_answer.json() == submitted.json()
+
+        conflicting_answers = {"answers": [dict(answer) for answer in answers["answers"]]}
+        conflicting_answers["answers"][0]["option_id"] = body["questions"][0]["options"][1]["id"]
+        conflicting_answer = await client.post(
+            f"/api/v1/manager/questionnaires/{body['id']}/answers",
+            json=conflicting_answers,
+            headers={**headers, "Idempotency-Key": "questionnaire-answer-0003"},
         )
         assert conflicting_answer.status_code == 409
         assert conflicting_answer.json()["error"]["code"] == "IDEMPOTENCY_KEY_CONFLICT"

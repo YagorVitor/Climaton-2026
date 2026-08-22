@@ -8,6 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from pymongo.errors import PyMongoError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 logger = logging.getLogger(__name__)
@@ -119,6 +120,22 @@ def register_exception_handlers(app: FastAPI) -> None:
             code="HTTP_ERROR",
             message=message,
             headers=exc.headers,
+        )
+
+    @app.exception_handler(PyMongoError)
+    async def handle_database_error(request: Request, exc: PyMongoError) -> JSONResponse:
+        logger.warning(
+            "database operation unavailable",
+            extra={
+                "request_id": _request_id(request),
+                "error_type": type(exc).__name__,
+            },
+        )
+        return _error_response(
+            request,
+            status_code=503,
+            code="SERVICE_UNAVAILABLE",
+            message="An essential service is temporarily unavailable.",
         )
 
     @app.exception_handler(Exception)

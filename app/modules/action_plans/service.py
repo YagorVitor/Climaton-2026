@@ -37,6 +37,14 @@ from app.modules.questionnaires.models import QuestionnaireRecord, Questionnaire
 from app.modules.questionnaires.repository import QuestionnaireRepository
 
 _MAX_STRUCTURED_ATTEMPTS = 2
+_CHAT_ACTIVE_PLAN_STATES = {
+    ActionPlanState.QUESTIONNAIRE_PENDING,
+    ActionPlanState.GENERATING,
+    ActionPlanState.READY,
+    ActionPlanState.PLAN_REVIEW,
+    ActionPlanState.ACCEPTED,
+    ActionPlanState.IN_PROGRESS,
+}
 logger = logging.getLogger(__name__)
 
 
@@ -86,7 +94,7 @@ class ActionPlanService:
             disclaimer=ACTION_PLAN_DISCLAIMER,
             created_at=self._clock(),
         )
-        if self._chat_session_coordinator is not None:
+        if self._chat_session_coordinator is not None and plan.state in _CHAT_ACTIVE_PLAN_STATES:
             await self._chat_session_coordinator.ensure_active(plan)
         return plan.id
 

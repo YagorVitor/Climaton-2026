@@ -1,7 +1,7 @@
 import json
 import logging
 
-from app.core.logging import JsonFormatter, request_id_context
+from app.core.logging import JsonFormatter, configure_logging, request_id_context
 
 
 def test_json_formatter_emits_structured_request_context() -> None:
@@ -27,3 +27,10 @@ def test_json_formatter_emits_structured_request_context() -> None:
     assert payload["level"] == "INFO"
     assert payload["request_id"] == "request-123"
     assert payload["status_code"] == 200
+
+
+def test_configure_logging_suppresses_external_request_urls_at_info() -> None:
+    configure_logging("INFO")
+
+    assert logging.getLogger("httpx").getEffectiveLevel() == logging.WARNING
+    assert logging.getLogger("httpcore").getEffectiveLevel() == logging.WARNING

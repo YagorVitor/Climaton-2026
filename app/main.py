@@ -1,7 +1,10 @@
 """FastAPI application factory and process entry point."""
 
+import asyncio
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Protocol
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -29,6 +32,28 @@ from app.modules.resolutions.factory import build_resolution_service
 from app.modules.resolutions.service import ResolutionService
 
 API_V1_PREFIX = "/api/v1"
+logger = logging.getLogger(__name__)
+
+
+class QueueProcessor(Protocol):
+    async def process_next(self) -> object | None: ...
+
+
+async def _run_embedded_worker(processor: QueueProcessor, *, worker_name: str) -> None:
+    """Continuously drain one Mongo-backed queue in the local development process."""
+
+    while True:
+        try:
+            processed = await processor.process_next()
+            await asyncio.sleep(0 if processed is not None else 1)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.error(
+                "embedded worker iteration failed",
+                extra={"worker_name": worker_name, "error_type": type(exc).__name__},
+            )
+            await asyncio.sleep(2)
 
 
 def create_app(
@@ -51,6 +76,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        worker_tasks: list[asyncio.Task[None]] = []
         await database.connect()
         app.state.database = database
         if identity_service is not None:
@@ -140,9 +166,33 @@ def create_app(
             )
         else:
             app.state.benchmark_service = None
+        if (
+            runtime_settings.app_env == "local"
+            and runtime_settings.embedded_workers_enabled
+            and isinstance(app.state.action_plan_service, ActionPlanService)
+            and isinstance(app.state.resolution_service, ResolutionService)
+        ):
+            worker_tasks = [
+                asyncio.create_task(
+                    _run_embedded_worker(
+                        app.state.action_plan_service,
+                        worker_name="action_plans",
+                    )
+                ),
+                asyncio.create_task(
+                    _run_embedded_worker(
+                        app.state.resolution_service,
+                        worker_name="resolution_reports",
+                    )
+                ),
+            ]
         try:
             yield
         finally:
+            for task in worker_tasks:
+                task.cancel()
+            if worker_tasks:
+                await asyncio.gather(*worker_tasks, return_exceptions=True)
             await database.disconnect()
 
     application = FastAPI(

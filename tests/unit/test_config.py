@@ -31,6 +31,7 @@ def test_settings_have_safe_local_defaults() -> None:
     assert settings.openai_resolution_report_max_attempts == 1
     assert settings.openai_resolution_report_max_output_tokens == 3_000
     assert settings.resolution_report_job_lease_seconds == 90
+    assert settings.embedded_workers_enabled is True
     assert "mongodb://" not in repr(settings)
 
 

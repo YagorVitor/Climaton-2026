@@ -102,10 +102,7 @@ class InMemoryQuestionnaireRepository:
                 and record.context_hash == context_hash
             )
             if same_key or same_context:
-                if (
-                    record.context_hash != context_hash
-                    or record.idempotency_key_hash != idempotency_key_hash
-                ):
+                if record.context_hash != context_hash:
                     raise QuestionnaireIdempotencyConflictError
                 return QuestionnaireReservation(questionnaire=record, created=False)
         identifier = str(uuid4())
@@ -186,10 +183,7 @@ class InMemoryQuestionnaireRepository:
     ) -> QuestionnaireRecord:
         current = self.questionnaires[questionnaire_id]
         if current.status is QuestionnaireStatus.ANSWERED:
-            if (
-                current.answers_hash != answers_hash
-                or current.answer_idempotency_key_hash != idempotency_key_hash
-            ):
+            if current.answers_hash != answers_hash:
                 raise QuestionnaireIdempotencyConflictError
             return current
         if current.status is not QuestionnaireStatus.READY:

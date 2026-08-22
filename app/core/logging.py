@@ -45,6 +45,12 @@ def configure_logging(level: str) -> None:
     root_logger.addHandler(handler)
     root_logger.setLevel(level)
 
+    # httpx includes the complete request URL in its INFO message. External
+    # integration paths may contain personal data such as an institutional CEP,
+    # so only sanitized application-level integration errors should be logged.
+    for logger_name in ("httpx", "httpcore"):
+        logging.getLogger(logger_name).setLevel(logging.WARNING)
+
 
 def _valid_or_new_request_id(candidate: str | None) -> str:
     if candidate and _REQUEST_ID_PATTERN.fullmatch(candidate):

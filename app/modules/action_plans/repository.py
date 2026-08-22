@@ -115,7 +115,13 @@ def _object_id(value: str) -> ObjectId | None:
 def _plan_record(document: Document) -> ActionPlanRecord:
     values = dict(document)
     values["id"] = str(values.pop("_id"))
-    for field in ("questionnaire_id", "problem_id", "manager_id", "job_id"):
+    for field in (
+        "questionnaire_id",
+        "problem_id",
+        "manager_id",
+        "job_id",
+        "resolution_id",
+    ):
         if values.get(field) is not None:
             values[field] = str(values[field])
     values["ai_run_ids"] = [str(value) for value in values.get("ai_run_ids", [])]

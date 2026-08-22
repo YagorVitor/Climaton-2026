@@ -81,6 +81,7 @@ class Settings(BaseSettings):
     openai_resolution_report_max_attempts: int = Field(default=1, ge=1, le=1)
     openai_resolution_report_max_output_tokens: int = Field(default=3_000, ge=512, le=8_000)
     resolution_report_job_lease_seconds: int = Field(default=90, ge=30, le=600)
+    embedded_workers_enabled: bool = True
     openai_benchmark_similarity_reasoning_effort: Literal["none", "low", "medium"] = "low"
     openai_benchmark_similarity_timeout_seconds: float = Field(default=15.0, ge=1.0, le=30.0)
     openai_benchmark_similarity_max_attempts: int = Field(default=1, ge=1, le=1)
