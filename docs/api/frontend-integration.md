@@ -19,6 +19,7 @@ Não trate uma rota interna ou planejada como disponível. A fonte executável c
 | Liveness e readiness | 2 rotas implementadas | Disponível |
 | Cadastro e sessão | 4 rotas implementadas | Disponível |
 | Perfil do gestor | 1 rota implementada | Disponível |
+| Contexto geoespacial | 1 rota implementada | Disponível com escopo autenticado; malha pode estar pendente |
 | Top 3, ranking e detalhe | 3 rotas implementadas | Disponível quando houver diagnóstico `READY` |
 | Seleção humana | 1 rota implementada | Disponível quando houver diagnóstico `READY` |
 | Diagnóstico por OpenAI | Serviço interno, sem rota/job | Não integrar ainda |
@@ -30,7 +31,7 @@ Não trate uma rota interna ou planejada como disponível. A fonte executável c
 | Benchmarking revisado | 4 rotas implementadas | Ponto público sem contato; modal autenticado |
 | Visão pública/cidadão | 1 rota parcial de benchmark | Mapa completo ainda não implementado |
 
-Total validado no OpenAPI: **23 operações HTTP implementadas**.
+Total validado no OpenAPI: **24 operações HTTP implementadas**.
 
 ## Convenções globais
 
@@ -420,6 +421,81 @@ execução mais recente correspondente exatamente à cidade, UF e setor atuais d
 
 `criteria` contém quatro entradas quando o diagnóstico está pronto. `author` pode ser `rule`,
 `model` ou `human`. `ai_run_id` só aparece para autoria `model`.
+
+### `GET /api/v1/manager/geospatial-context`
+
+**Status:** implementada, autenticada.
+
+Finalidade: fornecer uma única fonte regional para câmera, fronteira, agregado cartográfico e
+métricas do ranking correspondente à jurisdição e ao setor do gestor. Não geocodifica no cliente,
+não recalcula prioridade e não representa os problemas como ocorrências físicas.
+
+- Papel: `MANAGER`.
+- Header: `Authorization: Bearer <access_token>`.
+- Path/query/body: nenhum.
+- Sucesso: `200 OK`, `ManagerGeospatialContextResponse`.
+
+Exemplo sintético de resposta pronta:
+
+```json
+{
+  "status": "READY",
+  "diagnostic_status": "READY",
+  "prioritization_run_id": "<run_id>",
+  "run_version": "<versao_ranking>",
+  "scope": {
+    "region_id": "<codigo_territorial>",
+    "region_name": "<nome_regiao>",
+    "region_type": "<tipo_territorial>",
+    "country_code": "BR",
+    "state_code": "DF",
+    "city": "<cidade_confirmada>",
+    "mapping_version": "<versao_mapeamento>"
+  },
+  "geometry": {
+    "centroid": {"type": "Point", "coordinates": [-47.8, -15.8]},
+    "bounding_box": {"coordinates": [-48.3, -16.1, -47.3, -15.5]},
+    "boundary": {
+      "type": "Polygon",
+      "coordinates": [[[-48.0, -16.0], [-47.5, -16.0], [-47.5, -15.5], [-48.0, -15.5], [-48.0, -16.0]]]
+    },
+    "source_id": "<fonte_oficial>",
+    "source_version": "<versao_fonte>"
+  },
+  "metrics": {
+    "candidate_count": 10,
+    "ranked_count": 10,
+    "top_three_count": 3,
+    "high_priority_count": 3,
+    "medium_priority_count": 4,
+    "lower_priority_count": 3,
+    "complete_coverage_count": 8,
+    "confidence_available_count": 9
+  },
+  "priority_clusters": [
+    {
+      "id": "regional-priorities:<run_id>",
+      "position": {"type": "Point", "coordinates": [-47.8, -15.8]},
+      "ranked_problem_count": 10,
+      "high_priority_count": 3,
+      "medium_priority_count": 4,
+      "lower_priority_count": 3,
+      "top_problem_ids": ["<problem_id_1>", "<problem_id_2>", "<problem_id_3>"]
+    }
+  ],
+  "physical_problem_points_available": false
+}
+```
+
+Estados de `status`: `PENDING_CONFIGURATION` quando não há diagnóstico do escopo atual,
+`PENDING_DIAGNOSTIC` quando a execução ainda não está pronta, `PENDING_GEOMETRY` quando o ranking
+existe mas não há malha da mesma `mapping_version`, e `READY` quando ranking e geometria estão
+disponíveis. `geometry.boundary` pode ser `Polygon` ou `MultiPolygon`.
+
+Erros: `401 INVALID_SESSION`, `403 FORBIDDEN` e `503 SERVICE_UNAVAILABLE`. O header de resposta
+`X-Request-ID` segue o contrato global. Coordenadas usam sempre `[longitude, latitude]`; a malha
+tem proveniência e os pontos individuais permanecem indisponíveis enquanto não houver fonte
+específica e autorizada.
 
 ### `GET /api/v1/manager/problems/top`
 
@@ -1092,7 +1168,8 @@ existe.
 
 ### Top 3 → detalhe → questionário → plano → chat → resolução
 
-1. Chamar `GET /manager/problems/top` após login/confirmação.
+1. Chamar `GET /manager/problems/top` e `GET /manager/geospatial-context` após
+   login/confirmação; mapa, cards e métricas devem usar a mesma versão retornada.
 2. Se o status não for `READY`, renderizar o estado de pendência correspondente.
 3. Se `READY`, destacar `items` e usar `recommended_problem_id` apenas como sugestão consultiva.
 4. “Ver mais” chama `GET /manager/problems` e percorre `next_cursor`; não solicita nova análise.
@@ -1173,6 +1250,7 @@ POST  /api/v1/auth/login
 POST  /api/v1/auth/refresh
 POST  /api/v1/auth/logout
 PATCH /api/v1/manager/profile
+GET   /api/v1/manager/geospatial-context
 GET   /api/v1/manager/problems/top
 GET   /api/v1/manager/problems
 GET   /api/v1/manager/problems/{problem_id}

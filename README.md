@@ -15,6 +15,23 @@ estruturado, consultivo e sujeito à decisão humana, com etapas e progresso cal
 - Python 3.12 ou superior (até 3.14)
 - Docker com Compose, apenas se quiser executar o MongoDB localmente
 
+## Frontend de contingência
+
+O frontend reconstruído está em `frontend-v2/` e consome exclusivamente os contratos desta API.
+Ele não processa o CSV, não calcula prioridade e não chama a OpenAI no navegador. A versão
+ativa e versionada é `frontend-v2/`; insumos locais de referência visual não fazem parte da
+aplicação. Para executá-la após iniciar o backend:
+
+```bash
+cd frontend-v2
+cp .env.example .env.local
+npm ci
+npm run dev
+```
+
+Ela usa a porta `5174`. As variáveis, decisões de segurança e limitações atuais do mapa estão
+documentadas em `frontend-v2/README.md`.
+
 ## Preparação do ambiente
 
 ```bash
@@ -45,6 +62,8 @@ docker compose stop mongodb
 
 O banco local não possui autenticação e não deve ser exposto fora da máquina de desenvolvimento.
 Ambientes compartilhados devem injetar `MONGODB_URI` por um gerenciador de segredos.
+O Compose fixa MongoDB `7.0.40` porque MongoDB 8.x não inicia em hosts com Linux kernel 6.19;
+essa escolha é exclusiva do ambiente local e deve ser revista após a atualização do kernel.
 
 ## Ingestão da base climática
 
@@ -92,6 +111,27 @@ problems-materialize \
 O comando materializa apenas registros territoriais, públicos e pertencentes às classificações
 informadas. Consolidados, confidenciais e demais classificações são contabilizados como ignorados.
 Executar novamente as mesmas versões não duplica candidatos nem ranking.
+
+### Geometria territorial versionada
+
+O ranking não contém coordenadas de ocorrências físicas. Para o WebGIS, uma malha territorial
+aprovada é registrada separadamente por `entity_id + mapping_version`, com fonte e versão. O
+importador aceita GeoJSON `Polygon`, `MultiPolygon`, `Feature` ou `FeatureCollection`, valida ordem
+longitude/latitude, limites brasileiros, fechamento dos anéis, duplicatas e área; bbox e centro
+geométrico são calculados deterministicamente no backend.
+
+```bash
+regional-geometry-import \
+  --entity-id IDENTIFICADOR_EXPLICITO_DA_ENTIDADE \
+  --mapping-version mapeamento-aprovado-v1 \
+  --geometry-file /caminho/malha.geojson \
+  --source-id fonte-oficial \
+  --source-version versao-da-fonte
+```
+
+O endpoint autenticado `GET /api/v1/manager/geospatial-context` reúne escopo, malha, câmera,
+métricas e um agregado regional do mesmo ranking autorizado. Sem malha compatível, retorna
+`PENDING_GEOMETRY`; o frontend mantém a visão nacional e não simula pontos.
 
 Como rubricas, fontes contextuais e faixas ainda não foram aprovadas, o comando cria o diagnóstico
 como `PENDING_METHODOLOGY`, sem top 3 ou pontuação fictícia. O calculador só produz `READY` quando
@@ -156,6 +196,10 @@ Sem reinstalar o pacote após atualizar os scripts do projeto, use o comando equ
 python -m app.modules.action_plans.cli --once
 ```
 
+No ambiente `local`, `EMBEDDED_WORKERS_ENABLED=true` faz a própria aplicação drenar essa fila em
+segundo plano para que o fluxo do frontend funcione sem um terminal adicional. Em staging e
+produção, os workers embutidos permanecem desativados pelo `APP_ENV`; use processos supervisionados.
+
 O backend persiste as transições `QUESTIONNAIRE_PENDING -> GENERATING -> READY -> PLAN_REVIEW`.
 Depois, somente o gestor proprietário aceita ou rejeita. Um aceite segue para `IN_PROGRESS`; cada
 etapa concluída atualiza a barra de progresso determinística e a última leva a
@@ -193,6 +237,9 @@ resolution-reports-worker --once
 ```
 
 Sem reinstalar o pacote, use `python -m app.modules.resolutions.cli --once`.
+
+O mesmo worker local embutido também processa esta fila quando
+`EMBEDDED_WORKERS_ENABLED=true`.
 
 ## Benchmarking revisado e similaridade por IA
 
