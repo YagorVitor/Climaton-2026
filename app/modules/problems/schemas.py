@@ -8,11 +8,14 @@ from app.modules.auth.models import Sector
 from app.modules.problems.models import (
     CriterionAssessment,
     DiagnosticStatus,
+    GeoPoint,
+    GeospatialContextStatus,
     JurisdictionScope,
     PriorityBand,
     PriorityBandRules,
     ProblemRecord,
     ProblemSelection,
+    RegionalGeometry,
     SourceReference,
 )
 
@@ -67,6 +70,57 @@ class SelectionRequest(BaseModel):
 
 class SelectionResponse(BaseModel):
     selection: ProblemSelection
+
+
+class RegionalScopeResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    region_id: str | None
+    region_name: str
+    region_type: str
+    country_code: str = "BR"
+    state_code: str
+    city: str
+    mapping_version: str | None
+
+
+class RegionalMetricsResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    candidate_count: int = Field(ge=0)
+    ranked_count: int = Field(ge=0)
+    top_three_count: int = Field(ge=0, le=3)
+    high_priority_count: int = Field(ge=0)
+    medium_priority_count: int = Field(ge=0)
+    lower_priority_count: int = Field(ge=0)
+    complete_coverage_count: int = Field(ge=0)
+    confidence_available_count: int = Field(ge=0)
+
+
+class RegionalPriorityCluster(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    position: GeoPoint
+    ranked_problem_count: int = Field(ge=1)
+    high_priority_count: int = Field(ge=0)
+    medium_priority_count: int = Field(ge=0)
+    lower_priority_count: int = Field(ge=0)
+    top_problem_ids: list[str] = Field(max_length=3)
+
+
+class ManagerGeospatialContextResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    status: GeospatialContextStatus
+    diagnostic_status: DiagnosticStatus
+    prioritization_run_id: str | None
+    run_version: str | None
+    scope: RegionalScopeResponse
+    geometry: RegionalGeometry | None
+    metrics: RegionalMetricsResponse
+    priority_clusters: list[RegionalPriorityCluster]
+    physical_problem_points_available: bool = False
 
 
 def ranked_problem_response(

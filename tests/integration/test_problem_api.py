@@ -17,10 +17,14 @@ from app.modules.problems.models import (
     CriterionAssessment,
     CriterionAuthor,
     CriterionName,
+    GeoBoundingBox,
+    GeoPoint,
+    GeoPolygon,
     MaterializationSpec,
     PrioritizationSpec,
     PriorityBandRules,
     ProblemCriteriaInput,
+    RegionalGeometry,
 )
 from app.modules.problems.service import ProblemService
 from tests.auth_fakes import FakeCepProvider, InMemoryIdentityRepository
@@ -94,6 +98,23 @@ async def _seed_ready_diagnostic(
             mapping_version="synthetic-map-v1",
             included_classifications=[ScoreClassification.SEM_PROGRESSO],
             rule_version="synthetic-candidates-v1",
+            regional_geometry=RegionalGeometry(
+                centroid=GeoPoint(coordinates=(-47.8825, -15.7942)),
+                bounding_box=GeoBoundingBox(coordinates=(-48.30, -16.10, -47.30, -15.40)),
+                boundary=GeoPolygon(
+                    coordinates=[
+                        [
+                            (-48.20, -16.00),
+                            (-47.40, -16.00),
+                            (-47.40, -15.50),
+                            (-48.20, -15.50),
+                            (-48.20, -16.00),
+                        ]
+                    ]
+                ),
+                source_id="synthetic-regional-geometry",
+                source_version="synthetic-v1",
+            ),
         )
     )
     problems = await repository.list_problems_for_materialization(materialization.id)
@@ -302,6 +323,46 @@ async def test_diagnostic_scope_follows_confirmed_jurisdiction_and_sector() -> N
             headers=headers,
         )
         assert forbidden_selection.status_code == 404
+
+
+async def test_geospatial_context_uses_the_authorized_run_and_persisted_metrics() -> None:
+    problem_repository = InMemoryProblemRepository()
+    service = ProblemService(repository=problem_repository)
+    run_id, problem_ids = await _seed_ready_diagnostic(problem_repository, service)
+    async with _client(InMemoryIdentityRepository(), service) as client:
+        assert (await client.get("/api/v1/manager/geospatial-context")).status_code == 401
+        headers = await _authenticated_headers(client, confirm_jurisdiction=False)
+        unconfirmed = await client.get("/api/v1/manager/geospatial-context", headers=headers)
+        assert unconfirmed.status_code == 409
+        assert unconfirmed.json()["error"]["code"] == "JURISDICTION_NOT_CONFIRMED"
+        confirmed = await client.patch(
+            "/api/v1/manager/profile",
+            json={"jurisdiction_confirmed": True},
+            headers=headers,
+        )
+        assert confirmed.status_code == 200
+        response = await client.get("/api/v1/manager/geospatial-context", headers=headers)
+
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["status"] == "READY"
+        assert payload["prioritization_run_id"] == run_id
+        assert payload["scope"]["region_id"] == "synthetic-brasilia"
+        assert payload["scope"]["state_code"] == "DF"
+        assert payload["geometry"]["centroid"]["coordinates"] == [-47.8825, -15.7942]
+        assert payload["geometry"]["source_version"] == "synthetic-v1"
+        assert payload["metrics"] == {
+            "candidate_count": 5,
+            "ranked_count": 5,
+            "top_three_count": 3,
+            "high_priority_count": 2,
+            "medium_priority_count": 2,
+            "lower_priority_count": 1,
+            "complete_coverage_count": 5,
+            "confidence_available_count": 5,
+        }
+        assert payload["priority_clusters"][0]["top_problem_ids"] == problem_ids[:3]
+        assert payload["physical_problem_points_available"] is False
 
 
 async def test_pending_methodology_never_exposes_or_selects_a_fictitious_ranking() -> None:

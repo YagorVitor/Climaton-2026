@@ -47,6 +47,7 @@ async def test_openapi_exposes_foundation_under_v1(client: AsyncClient) -> None:
         "/api/v1/manager/action-plans/{action_plan_id}/steps/{step_id}",
         "/api/v1/manager/action-plans/{action_plan_id}/chat/messages",
         "/api/v1/manager/action-plans/{action_plan_id}/resolution",
+        "/api/v1/manager/geospatial-context",
         "/api/v1/manager/prioritizations/{run_id}/selection",
         "/api/v1/manager/problems",
         "/api/v1/manager/problems/top",

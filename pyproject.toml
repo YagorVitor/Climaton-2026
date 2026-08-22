@@ -22,6 +22,7 @@ dependencies = [
 [project.scripts]
 climate-import = "app.modules.climate_data.cli:main"
 problems-materialize = "app.modules.problems.cli:main"
+regional-geometry-import = "app.modules.problems.geometry_cli:main"
 action-plans-worker = "app.modules.action_plans.cli:main"
 resolution-reports-worker = "app.modules.resolutions.cli:main"
 

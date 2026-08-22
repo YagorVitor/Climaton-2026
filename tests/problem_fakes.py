@@ -17,6 +17,7 @@ from app.modules.problems.models import (
     ProblemDraft,
     ProblemRecord,
     ProblemSelection,
+    RegionalGeometry,
 )
 
 
@@ -30,6 +31,7 @@ class InMemoryProblemRepository:
         self.results: list[PrioritizationResult] = []
         self.selections: dict[tuple[str, str], ProblemSelection] = {}
         self.selection_audits: list[dict[str, object]] = []
+        self.regional_geometries: dict[tuple[str, str], RegionalGeometry] = {}
 
     async def ensure_ready(self) -> None:
         return None
@@ -92,6 +94,27 @@ class InMemoryProblemRepository:
             ),
             key=lambda problem: problem.source.source_record_number,
         )
+
+    async def get_regional_geometry(
+        self, *, entity_id: str, mapping_version: str
+    ) -> RegionalGeometry | None:
+        return self.regional_geometries.get((entity_id, mapping_version))
+
+    async def save_regional_geometry(
+        self,
+        *,
+        entity_id: str,
+        mapping_version: str,
+        geometry: RegionalGeometry,
+        created_at: datetime,
+    ) -> RegionalGeometry:
+        del created_at
+        key = (entity_id, mapping_version)
+        existing = self.regional_geometries.get(key)
+        if existing is not None and existing != geometry:
+            raise ValueError("Regional geometry mapping version already exists with different data")
+        self.regional_geometries[key] = geometry
+        return geometry
 
     async def find_prioritization(
         self, materialization_run_id: str, sector: Sector, run_version: str

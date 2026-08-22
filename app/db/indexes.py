@@ -122,6 +122,19 @@ async def ensure_problem_indexes(database: AsyncDatabase[Document]) -> None:
             )
         ]
     )
+    await database["regional_geometries"].create_indexes(
+        [
+            IndexModel(
+                [("entity_id", ASCENDING), ("mapping_version", ASCENDING)],
+                name="uq_regional_geometries_entity_mapping",
+                unique=True,
+            ),
+            IndexModel(
+                [("geometry.source_id", ASCENDING), ("geometry.source_version", ASCENDING)],
+                name="ix_regional_geometries_source_version",
+            ),
+        ]
+    )
     await database["problems"].create_indexes(
         [
             IndexModel(

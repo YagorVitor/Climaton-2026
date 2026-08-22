@@ -8,6 +8,7 @@ from app.modules.auth.dependencies import AuthenticatedIdentity, current_manager
 from app.modules.problems.dependencies import get_problem_service
 from app.modules.problems.schemas import (
     DiagnosticResponse,
+    ManagerGeospatialContextResponse,
     ProblemDetailResponse,
     SelectionRequest,
     SelectionResponse,
@@ -15,6 +16,14 @@ from app.modules.problems.schemas import (
 from app.modules.problems.service import ProblemService
 
 router = APIRouter(prefix="/manager")
+
+
+@router.get("/geospatial-context", response_model=ManagerGeospatialContextResponse)
+async def geospatial_context(
+    identity: Annotated[AuthenticatedIdentity, Depends(current_manager)],
+    service: Annotated[ProblemService, Depends(get_problem_service)],
+) -> ManagerGeospatialContextResponse:
+    return await service.geospatial_context(identity.user)
 
 
 @router.get("/problems/top", response_model=DiagnosticResponse)

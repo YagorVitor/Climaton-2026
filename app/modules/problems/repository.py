@@ -28,6 +28,7 @@ from app.modules.problems.models import (
     ProblemDraft,
     ProblemRecord,
     ProblemSelection,
+    RegionalGeometry,
 )
 
 
@@ -57,6 +58,19 @@ class ProblemRepository(Protocol):
     async def get_materialization(self, run_id: str) -> MaterializationRun | None: ...
 
     async def list_problems_for_materialization(self, run_id: str) -> list[ProblemRecord]: ...
+
+    async def get_regional_geometry(
+        self, *, entity_id: str, mapping_version: str
+    ) -> RegionalGeometry | None: ...
+
+    async def save_regional_geometry(
+        self,
+        *,
+        entity_id: str,
+        mapping_version: str,
+        geometry: RegionalGeometry,
+        created_at: datetime,
+    ) -> RegionalGeometry: ...
 
     async def find_prioritization(
         self, materialization_run_id: str, sector: Sector, run_version: str
@@ -378,6 +392,46 @@ class MongoProblemRepository:
             self._database["problems"].find({"materialization_run_id": identifier}).sort("_id", 1)
         )
         return [_problem(document) async for document in cursor]
+
+    async def get_regional_geometry(
+        self, *, entity_id: str, mapping_version: str
+    ) -> RegionalGeometry | None:
+        document = await self._database["regional_geometries"].find_one(
+            {"entity_id": entity_id, "mapping_version": mapping_version}
+        )
+        return (
+            RegionalGeometry.model_validate(document["geometry"]) if document is not None else None
+        )
+
+    async def save_regional_geometry(
+        self,
+        *,
+        entity_id: str,
+        mapping_version: str,
+        geometry: RegionalGeometry,
+        created_at: datetime,
+    ) -> RegionalGeometry:
+        key: Document = {"entity_id": entity_id, "mapping_version": mapping_version}
+        try:
+            await self._database["regional_geometries"].insert_one(
+                {
+                    "_id": ObjectId(),
+                    **key,
+                    "geometry": geometry.model_dump(mode="python"),
+                    "created_at": created_at,
+                }
+            )
+        except DuplicateKeyError:
+            existing = await self._database["regional_geometries"].find_one(key)
+            if existing is None:
+                raise
+            persisted = RegionalGeometry.model_validate(existing["geometry"])
+            if persisted != geometry:
+                raise ValueError(
+                    "Regional geometry mapping version already exists with different data"
+                ) from None
+            return persisted
+        return geometry
 
     async def find_prioritization(
         self, materialization_run_id: str, sector: Sector, run_version: str

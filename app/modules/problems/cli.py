@@ -3,13 +3,14 @@
 import argparse
 import asyncio
 import json
+from pathlib import Path
 
 from app.core.config import get_settings
 from app.db.mongodb import MongoDatabaseManager
 from app.modules.auth.models import Sector
 from app.modules.climate_data.schemas import ScoreClassification
 from app.modules.problems.factory import build_problem_service
-from app.modules.problems.models import MaterializationSpec, PrioritizationSpec
+from app.modules.problems.models import MaterializationSpec, PrioritizationSpec, RegionalGeometry
 
 
 def _arguments() -> argparse.Namespace:
@@ -23,6 +24,11 @@ def _arguments() -> argparse.Namespace:
     parser.add_argument("--mapping-version", required=True)
     parser.add_argument("--include-classification", action="append", required=True)
     parser.add_argument("--materialization-rule-version", required=True)
+    parser.add_argument(
+        "--regional-geometry-file",
+        type=Path,
+        help="Optional UTF-8 JSON file with versioned centroid, bounding box and boundary.",
+    )
     parser.add_argument("--sector", choices=[sector.value for sector in Sector], required=True)
     parser.add_argument("--prioritization-run-version", required=True)
     return parser.parse_args()
@@ -30,6 +36,11 @@ def _arguments() -> argparse.Namespace:
 
 async def _run() -> None:
     arguments = _arguments()
+    regional_geometry = None
+    if arguments.regional_geometry_file is not None:
+        regional_geometry = RegionalGeometry.model_validate(
+            json.loads(arguments.regional_geometry_file.read_text(encoding="utf-8"))
+        )
     settings = get_settings()
     manager = MongoDatabaseManager(settings)
     await manager.connect()
@@ -48,6 +59,7 @@ async def _run() -> None:
                     ScoreClassification(value) for value in arguments.include_classification
                 ],
                 rule_version=arguments.materialization_rule_version,
+                regional_geometry=regional_geometry,
             )
         )
         prioritization = await service.prioritize(

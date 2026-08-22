@@ -72,6 +72,13 @@ async def test_materialization_is_filtered_versioned_and_idempotent() -> None:
             classification=ScoreClassification.SEM_PROGRESSO,
             consolidated=True,
         ),
+        _assessment(
+            data_import_id=import_id,
+            entity_id=entity_id,
+            record=5,
+            classification=ScoreClassification.SEM_PROGRESSO,
+            comment="   ",
+        ),
     ]
     spec = MaterializationSpec(
         data_import_id=import_id,
@@ -92,6 +99,7 @@ async def test_materialization_is_filtered_versioned_and_idempotent() -> None:
         "CLASSIFICATION_NOT_SELECTED": 1,
         "CONFIDENTIAL": 1,
         "CONSOLIDATED": 1,
+        "INCOMPLETE_SOURCE": 1,
     }
     assert second.id == first.id
     assert second.already_materialized is True

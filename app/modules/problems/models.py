@@ -3,6 +3,7 @@
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -14,6 +15,13 @@ class DiagnosticStatus(StrEnum):
     PENDING_CONFIGURATION = "PENDING_CONFIGURATION"
     PENDING_METHODOLOGY = "PENDING_METHODOLOGY"
     PENDING_EVIDENCE = "PENDING_EVIDENCE"
+    READY = "READY"
+
+
+class GeospatialContextStatus(StrEnum):
+    PENDING_CONFIGURATION = "PENDING_CONFIGURATION"
+    PENDING_DIAGNOSTIC = "PENDING_DIAGNOSTIC"
+    PENDING_GEOMETRY = "PENDING_GEOMETRY"
     READY = "READY"
 
 
@@ -36,6 +44,118 @@ class CriterionAuthor(StrEnum):
     HUMAN = "human"
 
 
+BRAZIL_LONGITUDE_RANGE = (-79.8, -28.5)
+BRAZIL_LATITUDE_RANGE = (-35.8, 8.5)
+
+
+def _valid_brazil_position(position: tuple[float, float]) -> bool:
+    longitude, latitude = position
+    return (
+        BRAZIL_LONGITUDE_RANGE[0] <= longitude <= BRAZIL_LONGITUDE_RANGE[1]
+        and BRAZIL_LATITUDE_RANGE[0] <= latitude <= BRAZIL_LATITUDE_RANGE[1]
+    )
+
+
+class GeoPoint(BaseModel):
+    """GeoJSON point with an explicit longitude/latitude order."""
+
+    model_config = ConfigDict(frozen=True)
+
+    type: Literal["Point"] = "Point"
+    coordinates: tuple[float, float]
+
+    @model_validator(mode="after")
+    def position_must_be_in_brazil(self) -> "GeoPoint":
+        if not _valid_brazil_position(self.coordinates):
+            raise ValueError("coordinates must be [longitude, latitude] inside Brazil bounds")
+        return self
+
+
+class GeoBoundingBox(BaseModel):
+    """West, south, east and north bounds for a versioned regional geometry."""
+
+    model_config = ConfigDict(frozen=True)
+
+    coordinates: tuple[float, float, float, float]
+
+    @model_validator(mode="after")
+    def bounds_must_be_ordered_and_in_brazil(self) -> "GeoBoundingBox":
+        west, south, east, north = self.coordinates
+        if west >= east or south >= north:
+            raise ValueError("bounding box must be ordered as west, south, east, north")
+        if not _valid_brazil_position((west, south)) or not _valid_brazil_position((east, north)):
+            raise ValueError("bounding box must be inside Brazil bounds")
+        return self
+
+    def contains(self, position: tuple[float, float]) -> bool:
+        west, south, east, north = self.coordinates
+        longitude, latitude = position
+        return west <= longitude <= east and south <= latitude <= north
+
+
+class GeoPolygon(BaseModel):
+    """GeoJSON Polygon whose rings are closed, finite and scoped to Brazil."""
+
+    model_config = ConfigDict(frozen=True)
+
+    type: Literal["Polygon"] = "Polygon"
+    coordinates: list[list[tuple[float, float]]] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def rings_must_be_valid(self) -> "GeoPolygon":
+        for ring in self.coordinates:
+            if len(ring) < 4 or ring[0] != ring[-1]:
+                raise ValueError("polygon rings must contain at least four positions and be closed")
+            for index, position in enumerate(ring):
+                if not _valid_brazil_position(position):
+                    raise ValueError("polygon positions must use longitude/latitude inside Brazil")
+                if index > 0 and index < len(ring) - 1 and position == ring[index - 1]:
+                    raise ValueError("polygon rings cannot contain consecutive duplicate positions")
+        return self
+
+
+class GeoMultiPolygon(BaseModel):
+    """GeoJSON MultiPolygon for territorial units with disconnected areas."""
+
+    model_config = ConfigDict(frozen=True)
+
+    type: Literal["MultiPolygon"] = "MultiPolygon"
+    coordinates: list[list[list[tuple[float, float]]]] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def polygons_must_be_valid(self) -> "GeoMultiPolygon":
+        for polygon in self.coordinates:
+            GeoPolygon(coordinates=polygon)
+        return self
+
+
+class RegionalGeometry(BaseModel):
+    """Versioned geometry supplied explicitly during problem materialization."""
+
+    model_config = ConfigDict(frozen=True)
+
+    centroid: GeoPoint
+    bounding_box: GeoBoundingBox
+    boundary: GeoPolygon | GeoMultiPolygon | None = Field(default=None, discriminator="type")
+    source_id: str = Field(min_length=1, max_length=200)
+    source_version: str = Field(min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def geometry_must_be_in_its_bounds(self) -> "RegionalGeometry":
+        if not self.bounding_box.contains(self.centroid.coordinates):
+            raise ValueError("regional centroid must be inside its bounding box")
+        if self.boundary is not None:
+            polygons = (
+                [self.boundary.coordinates]
+                if isinstance(self.boundary, GeoPolygon)
+                else self.boundary.coordinates
+            )
+            for ring in (ring for polygon in polygons for ring in polygon):
+                if any(not self.bounding_box.contains(position) for position in ring):
+                    raise ValueError("regional boundary must be inside its bounding box")
+        return self
+
+
 class JurisdictionScope(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -45,6 +165,7 @@ class JurisdictionScope(BaseModel):
     city: str
     state: str = Field(min_length=2, max_length=2)
     mapping_version: str
+    regional_geometry: RegionalGeometry | None = None
 
 
 class SourceReference(BaseModel):
@@ -121,6 +242,7 @@ class MaterializationSpec(BaseModel):
     mapping_version: str
     included_classifications: list[ScoreClassification] = Field(min_length=1)
     rule_version: str
+    regional_geometry: RegionalGeometry | None = None
 
     @model_validator(mode="after")
     def classifications_must_be_unique(self) -> "MaterializationSpec":

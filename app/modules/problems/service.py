@@ -7,6 +7,7 @@ import json
 from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime
+from decimal import Decimal
 
 from app.modules.auth.models import Sector, UserRecord
 from app.modules.climate_data.schemas import ScoreClassification
@@ -23,6 +24,7 @@ from app.modules.problems.errors import (
 )
 from app.modules.problems.models import (
     DiagnosticStatus,
+    GeospatialContextStatus,
     JurisdictionScope,
     MaterializationReport,
     MaterializationRun,
@@ -30,16 +32,22 @@ from app.modules.problems.models import (
     PrioritizationResult,
     PrioritizationRun,
     PrioritizationSpec,
+    PriorityBand,
     ProblemDraft,
     ProblemRecord,
     ProblemSelection,
+    RegionalGeometry,
     SelectedProblemContext,
     SourceReference,
 )
 from app.modules.problems.repository import ProblemRepository
 from app.modules.problems.schemas import (
     DiagnosticResponse,
+    ManagerGeospatialContextResponse,
     RankedProblemResponse,
+    RegionalMetricsResponse,
+    RegionalPriorityCluster,
+    RegionalScopeResponse,
     SelectionRequest,
     ranked_problem_response,
 )
@@ -90,6 +98,7 @@ class ProblemService:
             city=" ".join(spec.jurisdiction_city.split()),
             state=spec.jurisdiction_state.upper(),
             mapping_version=spec.mapping_version,
+            regional_geometry=spec.regional_geometry,
         )
         ignored: Counter[str] = Counter()
         drafts: list[ProblemDraft] = []
@@ -110,7 +119,11 @@ class ProblemService:
             if assessment.score_classification not in included:
                 ignored["CLASSIFICATION_NOT_SELECTED"] += 1
                 continue
-            if assessment.score_classification is None or assessment.assessment_comment is None:
+            if (
+                assessment.score_classification is None
+                or assessment.assessment_comment is None
+                or not assessment.assessment_comment.strip()
+            ):
                 ignored["INCOMPLETE_SOURCE"] += 1
                 continue
             drafts.append(
@@ -191,6 +204,23 @@ class ProblemService:
             created_at=self._clock(),
         )
 
+    async def register_regional_geometry(
+        self,
+        *,
+        entity_id: str,
+        mapping_version: str,
+        geometry: RegionalGeometry,
+    ) -> RegionalGeometry:
+        """Persist an independently versioned geometry for an existing territorial mapping."""
+
+        await self._repository.ensure_ready()
+        return await self._repository.save_regional_geometry(
+            entity_id=entity_id,
+            mapping_version=mapping_version,
+            geometry=geometry,
+            created_at=self._clock(),
+        )
+
     async def top(self, user: UserRecord) -> DiagnosticResponse:
         run = await self._authorized_current_run(user)
         if run is None:
@@ -226,6 +256,101 @@ class ProblemService:
         if result is None or problem is None or result.rank is None:
             raise ProblemNotFoundError
         return self._item(run, problem, result)
+
+    async def geospatial_context(self, user: UserRecord) -> ManagerGeospatialContextResponse:
+        """Return one authorized regional source of truth for map and metric consumers."""
+
+        run = await self._authorized_current_run(user)
+        if run is None:
+            return ManagerGeospatialContextResponse(
+                status=GeospatialContextStatus.PENDING_CONFIGURATION,
+                diagnostic_status=DiagnosticStatus.PENDING_CONFIGURATION,
+                prioritization_run_id=None,
+                run_version=None,
+                scope=RegionalScopeResponse(
+                    region_id=None,
+                    region_name=user.jurisdiction.city,
+                    region_type="UNRESOLVED",
+                    state_code=user.jurisdiction.state,
+                    city=user.jurisdiction.city,
+                    mapping_version=None,
+                ),
+                geometry=None,
+                metrics=RegionalMetricsResponse(
+                    candidate_count=0,
+                    ranked_count=0,
+                    top_three_count=0,
+                    high_priority_count=0,
+                    medium_priority_count=0,
+                    lower_priority_count=0,
+                    complete_coverage_count=0,
+                    confidence_available_count=0,
+                ),
+                priority_clusters=[],
+            )
+
+        results = await self._repository.list_ranked_results(
+            run.id,
+            after_rank=0,
+            limit=max(run.candidate_count, 1),
+        )
+        high_count = sum(result.priority_band is PriorityBand.RED for result in results)
+        medium_count = sum(result.priority_band is PriorityBand.YELLOW for result in results)
+        lower_count = sum(result.priority_band is PriorityBand.GREEN for result in results)
+        metrics = RegionalMetricsResponse(
+            candidate_count=run.candidate_count,
+            ranked_count=run.ranked_count,
+            top_three_count=min(run.ranked_count, 3),
+            high_priority_count=high_count,
+            medium_priority_count=medium_count,
+            lower_priority_count=lower_count,
+            complete_coverage_count=sum(result.coverage == Decimal("1") for result in results),
+            confidence_available_count=sum(result.confidence is not None for result in results),
+        )
+        geometry = run.jurisdiction.regional_geometry
+        if geometry is None:
+            geometry = await self._repository.get_regional_geometry(
+                entity_id=run.jurisdiction.entity_id,
+                mapping_version=run.jurisdiction.mapping_version,
+            )
+        clusters = (
+            [
+                RegionalPriorityCluster(
+                    id=f"regional-priorities:{run.id}",
+                    position=geometry.centroid,
+                    ranked_problem_count=run.ranked_count,
+                    high_priority_count=high_count,
+                    medium_priority_count=medium_count,
+                    lower_priority_count=lower_count,
+                    top_problem_ids=run.top_problem_ids,
+                )
+            ]
+            if geometry is not None and run.ranked_count > 0
+            else []
+        )
+        if run.status is not DiagnosticStatus.READY:
+            context_status = GeospatialContextStatus.PENDING_DIAGNOSTIC
+        elif geometry is None:
+            context_status = GeospatialContextStatus.PENDING_GEOMETRY
+        else:
+            context_status = GeospatialContextStatus.READY
+        return ManagerGeospatialContextResponse(
+            status=context_status,
+            diagnostic_status=run.status,
+            prioritization_run_id=run.id,
+            run_version=run.run_version,
+            scope=RegionalScopeResponse(
+                region_id=run.jurisdiction.entity_id,
+                region_name=run.jurisdiction.entity_name,
+                region_type=run.jurisdiction.entity_type,
+                state_code=run.jurisdiction.state,
+                city=run.jurisdiction.city,
+                mapping_version=run.jurisdiction.mapping_version,
+            ),
+            geometry=geometry,
+            metrics=metrics,
+            priority_clusters=clusters,
+        )
 
     async def select(
         self,
