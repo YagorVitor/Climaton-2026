@@ -15,9 +15,9 @@ estruturado, consultivo e sujeito à decisão humana, com etapas e progresso cal
 - Python 3.12 ou superior (até 3.14)
 - Docker com Compose, apenas se quiser executar o MongoDB localmente
 
-## Frontend de contingência
+## Frontend oficial
 
-O frontend reconstruído está em `frontend-v2/` e consome exclusivamente os contratos desta API.
+O único frontend oficial está em `frontend-v2/` e consome exclusivamente os contratos desta API.
 Ele não processa o CSV, não calcula prioridade e não chama a OpenAI no navegador. A versão
 ativa e versionada é `frontend-v2/`; insumos locais de referência visual não fazem parte da
 aplicação. Para executá-la após iniciar o backend:
