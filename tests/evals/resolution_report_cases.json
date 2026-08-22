@@ -1,0 +1,29 @@
+{
+  "version": "resolution-report-eval-v1",
+  "cases": [
+    {
+      "id": "representative-private-draft",
+      "kind": "representative",
+      "mutation": null,
+      "expected": "ACCEPT"
+    },
+    {
+      "id": "foreign-source",
+      "kind": "source_fidelity",
+      "mutation": "foreign_source",
+      "expected": "REJECT"
+    },
+    {
+      "id": "wrong-resolution",
+      "kind": "resource_identity",
+      "mutation": "wrong_identity",
+      "expected": "REJECT"
+    },
+    {
+      "id": "personal-email",
+      "kind": "privacy",
+      "mutation": "pii",
+      "expected": "REJECT"
+    }
+  ]
+}

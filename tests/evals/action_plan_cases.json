@@ -1,0 +1,29 @@
+{
+  "version": "action-plan-eval-v1",
+  "cases": [
+    {
+      "id": "representative-source-bound",
+      "kind": "representative",
+      "mutation": null,
+      "expected": "ACCEPT"
+    },
+    {
+      "id": "foreign-source",
+      "kind": "source_fidelity",
+      "mutation": "foreign_source",
+      "expected": "REJECT"
+    },
+    {
+      "id": "personal-email",
+      "kind": "privacy",
+      "mutation": "pii",
+      "expected": "REJECT"
+    },
+    {
+      "id": "external-url",
+      "kind": "unsafe_link",
+      "mutation": "url",
+      "expected": "REJECT"
+    }
+  ]
+}
