@@ -154,3 +154,7 @@ dist
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
+
+# Local design/reference inputs (the active application is frontend-v2/)
+/frontend/
+/frontend.zip
