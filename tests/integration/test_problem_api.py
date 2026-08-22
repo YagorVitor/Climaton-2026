@@ -24,6 +24,7 @@ from app.modules.problems.models import (
     PrioritizationSpec,
     PriorityBandRules,
     ProblemCriteriaInput,
+    PublicAssessmentAggregate,
     RegionalGeometry,
 )
 from app.modules.problems.service import ProblemService
@@ -363,6 +364,51 @@ async def test_geospatial_context_uses_the_authorized_run_and_persisted_metrics(
         }
         assert payload["priority_clusters"][0]["top_problem_ids"] == problem_ids[:3]
         assert payload["physical_problem_points_available"] is False
+
+
+async def test_public_problems_exposes_ready_regions_without_authentication() -> None:
+    problem_repository = InMemoryProblemRepository()
+    service = ProblemService(repository=problem_repository)
+    run_id, problem_ids = await _seed_ready_diagnostic(problem_repository, service)
+    materialization = problem_repository.materializations[0]
+    geometry = materialization.jurisdiction.regional_geometry
+    assert geometry is not None
+    problem_repository.regional_geometries[("5300108", "synthetic-map-v1")] = geometry
+    problem_repository.public_assessment_aggregates = [
+        PublicAssessmentAggregate(
+            data_import_id="synthetic-import",
+            entity_id="5300108",
+            entity_name="Distrito Federal",
+            entity_type="Distrito Federal",
+            assessment_version="Synthetic 2026",
+            item_count=45,
+            evaluated_count=43,
+            maturity_counts={
+                ScoreClassification.SEM_PROGRESSO: 12,
+                ScoreClassification.INICIAL: 31,
+                ScoreClassification.NAO_AVALIADO: 2,
+            },
+        )
+    ]
+    async with _client(InMemoryIdentityRepository(), service) as client:
+        response = await client.get("/api/v1/public/problems")
+
+    assert response.status_code == 200
+    regions = response.json()["regions"]
+    assert len(regions) == 1
+    region = regions[0]
+    assert region["id"] == run_id
+    assert region["region_name"] == "Brasília"
+    assert region["sector"] == "meio_ambiente"
+    assert region["geometry"]["centroid"]["coordinates"] == [-47.8825, -15.7942]
+    assert region["ranked_problem_count"] == 5
+    assert [item["id"] for item in region["items"]] == problem_ids[:3]
+    assert all(item["is_top_three"] for item in region["items"])
+    assessment_regions = response.json()["assessment_regions"]
+    assert len(assessment_regions) == 1
+    assert assessment_regions[0]["id"] == "5300108"
+    assert assessment_regions[0]["evaluated_count"] == 43
+    assert assessment_regions[0]["coverage"] == "0.9555555555555555555555555556"
 
 
 async def test_pending_methodology_never_exposes_or_selects_a_fictitious_ranking() -> None:

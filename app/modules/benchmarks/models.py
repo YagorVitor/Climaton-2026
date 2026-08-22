@@ -6,6 +6,7 @@ from enum import StrEnum
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from app.modules.auth.models import Sector
+from app.modules.problems.models import GeoPoint
 
 BENCHMARK_SIMILARITY_POLICY_VERSION = "ai-contextual-similarity-v1"
 BENCHMARK_PUBLIC_SUMMARY = (
@@ -96,3 +97,10 @@ class SimilarBenchmarkCase(StrictModel):
     confidence: float = Field(ge=0, le=1)
     explanation: str = Field(min_length=1, max_length=1_000)
     ai_run_id: str
+
+
+class PublicBenchmarkMapPoint(StrictModel):
+    """Reviewed case positioned at an approved regional centroid only."""
+
+    case: BenchmarkCaseRecord
+    position: GeoPoint | None = None

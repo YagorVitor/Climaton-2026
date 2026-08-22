@@ -158,3 +158,4 @@ vite.config.ts.timestamp-*
 # Local design/reference inputs (the active application is frontend-v2/)
 /frontend/
 /frontend.zip
+/frontend-v2/.cert/

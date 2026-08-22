@@ -21,6 +21,12 @@ domínios autorizados. Nenhum token é embutido no bundle ou mantido como fallba
 Acesse `http://127.0.0.1:5174`. A API permanece em `http://127.0.0.1:8000` e é acessada pelo
 proxy local do Vite.
 
+Para abrir pela rede local (por exemplo, `10.x.x.x`), use HTTPS. Navegadores não permitem
+geolocalização em HTTP remoto e o Écodados bloqueia envio de senha, CPF e telefone nessa condição.
+Crie um certificado de desenvolvimento confiável com `mkcert`, mantenha-o em `.cert/` (ignorado
+pelo Git), configure os caminhos `DEV_HTTPS_KEY_PATH` e `DEV_HTTPS_CERT_PATH` em `.env.local` e
+execute `npm run dev`. O certificado precisa incluir o IP ou hostname usado no navegador.
+
 Para produção:
 
 ```bash
@@ -58,5 +64,13 @@ backend não oferecer sessão por cookie `HttpOnly`. Nunca coloque `OPENAI_API_K
 O frontend não geocodifica cidade/UF nem inventa posições. A geometria regional, quando aprovada,
 é emitida pelo backend com fonte e versão. Problemas climáticos continuam representados como um
 agregado regional, nunca como endereço físico. Sem geometria aprovada, o globo permanece na visão
-nacional e informa `PENDING_GEOMETRY`. Benchmarks públicos sem coordenadas permanecem somente na
-listagem, sem marcadores simulados.
+nacional e informa `PENDING_GEOMETRY`. O gestor inicia focado em sua jurisdição e pode usar **Ver
+Brasil** para exibir todas as regiões retornadas por `GET /api/v1/public/problems`; o cidadão usa
+essa visão pública diretamente. Benchmarks só recebem marcador quando o backend fornece o
+centroide regional versionado em `position`; caso contrário permanecem na listagem, sem posição
+simulada.
+
+A aplicação abre diretamente no mapa público. O botão **Área do gestor** leva ao login simples de
+e-mail e senha; cadastro e confirmação territorial continuam separados porque são operações de
+identidade auditáveis. A camada verde-petróleo representa maturidade/cobertura observada no CSV,
+enquanto vermelho/amarelo/verde continuam reservados ao ranking determinístico `READY`.

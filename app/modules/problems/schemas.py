@@ -15,6 +15,7 @@ from app.modules.problems.models import (
     PriorityBandRules,
     ProblemRecord,
     ProblemSelection,
+    PublicAssessmentAggregate,
     RegionalGeometry,
     SourceReference,
 )
@@ -121,6 +122,87 @@ class ManagerGeospatialContextResponse(BaseModel):
     metrics: RegionalMetricsResponse
     priority_clusters: list[RegionalPriorityCluster]
     physical_problem_points_available: bool = False
+
+
+class PublicProblemMapItem(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    rank: int = Field(ge=1)
+    axis_name: str
+    component_identifier: str
+    item_identifier: str
+    description: str
+    maturity_status: str
+    priority_score: Decimal
+    priority_band: PriorityBand
+    coverage: Decimal
+    confidence: Decimal | None
+    is_top_three: bool
+
+
+class PublicProblemRegion(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    entity_id: str
+    region_name: str
+    region_type: str
+    state_code: str
+    city: str
+    sector: Sector
+    run_version: str
+    geometry: RegionalGeometry
+    ranked_problem_count: int = Field(ge=1)
+    high_priority_count: int = Field(ge=0)
+    medium_priority_count: int = Field(ge=0)
+    lower_priority_count: int = Field(ge=0)
+    items: list[PublicProblemMapItem] = Field(max_length=3)
+
+
+class PublicProblemListResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    regions: list[PublicProblemRegion]
+    assessment_regions: list["PublicAssessmentRegion"] = Field(default_factory=list)
+
+
+class PublicAssessmentRegion(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    region_name: str
+    region_type: str
+    state_code: str
+    assessment_version: str
+    data_import_id: str
+    geometry: RegionalGeometry
+    item_count: int = Field(ge=1)
+    evaluated_count: int = Field(ge=0)
+    coverage: Decimal = Field(ge=0, le=1)
+    maturity_counts: dict[str, int]
+
+    @classmethod
+    def from_aggregate(
+        cls,
+        aggregate: PublicAssessmentAggregate,
+        *,
+        state_code: str,
+        geometry: RegionalGeometry,
+    ) -> "PublicAssessmentRegion":
+        return cls(
+            id=aggregate.entity_id,
+            region_name=aggregate.entity_name,
+            region_type=aggregate.entity_type,
+            state_code=state_code,
+            assessment_version=aggregate.assessment_version,
+            data_import_id=aggregate.data_import_id,
+            geometry=geometry,
+            item_count=aggregate.item_count,
+            evaluated_count=aggregate.evaluated_count,
+            coverage=Decimal(aggregate.evaluated_count) / Decimal(aggregate.item_count),
+            maturity_counts={key.value: value for key, value in aggregate.maturity_counts.items()},
+        )
 
 
 def ranked_problem_response(

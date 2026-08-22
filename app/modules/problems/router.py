@@ -10,12 +10,22 @@ from app.modules.problems.schemas import (
     DiagnosticResponse,
     ManagerGeospatialContextResponse,
     ProblemDetailResponse,
+    PublicProblemListResponse,
     SelectionRequest,
     SelectionResponse,
 )
 from app.modules.problems.service import ProblemService
 
 router = APIRouter(prefix="/manager")
+public_router = APIRouter(prefix="/public")
+
+
+@public_router.get("/problems", response_model=PublicProblemListResponse)
+async def public_problems(
+    service: Annotated[ProblemService, Depends(get_problem_service)],
+    region_limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> PublicProblemListResponse:
+    return await service.public_problems(region_limit=region_limit)
 
 
 @router.get("/geospatial-context", response_model=ManagerGeospatialContextResponse)

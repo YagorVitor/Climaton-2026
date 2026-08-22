@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { INSECURE_CONTEXT_MESSAGE, isSecureBrowserContext } from '../utils/security'
 
 const unsupported = 'Seu navegador não oferece geolocalização.'
 
 export function useGeolocation({ auto = true } = {}) {
   const mounted = useRef(true)
+  const requestInFlight = useRef(false)
+  const automaticRequestMade = useRef(false)
   const [state, setState] = useState({
     loading: auto,
     error: '',
@@ -12,13 +15,24 @@ export function useGeolocation({ auto = true } = {}) {
   })
 
   const requestLocation = useCallback(() => {
+    if (!isSecureBrowserContext()) {
+      setState((current) => ({
+        ...current,
+        loading: false,
+        error: `${INSECURE_CONTEXT_MESSAGE} O mapa continuará usando a região disponível.`,
+      }))
+      return
+    }
     if (!navigator.geolocation) {
       setState((current) => ({ ...current, loading: false, error: unsupported }))
       return
     }
+    if (requestInFlight.current) return
+    requestInFlight.current = true
     setState((current) => ({ ...current, loading: true, error: '' }))
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
+        requestInFlight.current = false
         if (!mounted.current) return
         setState((current) => ({
           ...current,
@@ -32,11 +46,12 @@ export function useGeolocation({ auto = true } = {}) {
         }))
       },
       (error) => {
+        requestInFlight.current = false
         if (!mounted.current) return
         const messages = {
-          1: 'Localização não autorizada. Usando o território do diagnóstico.',
-          2: 'Localização indisponível. Usando o território do diagnóstico.',
-          3: 'A localização demorou demais. Usando o território do diagnóstico.',
+          1: 'Localização não autorizada. Usando os dados regionais disponíveis.',
+          2: 'Localização indisponível. Usando os dados regionais disponíveis.',
+          3: 'A localização demorou demais. Usando os dados regionais disponíveis.',
         }
         setState((current) => ({
           ...current,
@@ -53,8 +68,19 @@ export function useGeolocation({ auto = true } = {}) {
     let permission
     let permissionChange
     const readPermission = async () => {
+      if (!isSecureBrowserContext()) {
+        setState((current) => ({
+          ...current,
+          loading: false,
+          error: auto ? `${INSECURE_CONTEXT_MESSAGE} O mapa continuará usando a região disponível.` : '',
+        }))
+        return
+      }
       if (!navigator.permissions?.query) {
-        if (auto) requestLocation()
+        if (auto && !automaticRequestMade.current) {
+          automaticRequestMade.current = true
+          requestLocation()
+        }
         return
       }
       try {
@@ -69,7 +95,10 @@ export function useGeolocation({ auto = true } = {}) {
       } catch {
         // A Permissions API é opcional; a geolocalização continua disponível.
       }
-      if (auto && mounted.current) requestLocation()
+      if (auto && mounted.current && !automaticRequestMade.current) {
+        automaticRequestMade.current = true
+        requestLocation()
+      }
     }
     readPermission()
     return () => {

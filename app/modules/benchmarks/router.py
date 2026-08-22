@@ -88,7 +88,10 @@ async def public_benchmarks(
     cases = await service.public_points(limit=limit)
     return BenchmarkPublicListResponse(
         items=[
-            BenchmarkPublicPoint(**case.model_dump(include=set(BenchmarkPublicPoint.model_fields)))
-            for case in cases
+            BenchmarkPublicPoint(
+                **point.case.model_dump(include=set(BenchmarkPublicPoint.model_fields)),
+                position=point.position,
+            )
+            for point in cases
         ]
     )

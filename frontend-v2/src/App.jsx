@@ -1,7 +1,6 @@
 import { LoaderCircle } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { api, readableError } from './api'
-import AccessPortal from './components/AccessPortal'
 import AuthView from './components/AuthView'
 import Dashboard from './components/Dashboard'
 import JurisdictionGate from './components/JurisdictionGate'
@@ -21,7 +20,7 @@ function mergeProblems(current, incoming) {
 export default function App() {
   const [restoring, setRestoring] = useState(true)
   const [user, setUser] = useState(api.storedUser())
-  const [accessMode, setAccessMode] = useState(api.storedUser() ? 'manager' : null)
+  const [accessMode, setAccessMode] = useState(api.storedUser() ? 'manager' : 'citizen')
   const [view, setView] = useState('panel')
   const [diagnostic, setDiagnostic] = useState(null)
   const [regionalContext, setRegionalContext] = useState(null)
@@ -32,6 +31,8 @@ export default function App() {
   const [selected, setSelected] = useState(null)
   const [workflowProblem, setWorkflowProblem] = useState(null)
   const [publicCases, setPublicCases] = useState([])
+  const [publicRegions, setPublicRegions] = useState([])
+  const [assessmentRegions, setAssessmentRegions] = useState([])
   const [globalError, setGlobalError] = useState('')
 
   const loadDiagnostic = useCallback(async () => {
@@ -51,10 +52,14 @@ export default function App() {
 
   useEffect(() => {
     let active = true
-    Promise.allSettled([api.restore(), api.publicBenchmarks()])
-      .then(async ([sessionResult, casesResult]) => {
+    Promise.allSettled([api.restore(), api.publicBenchmarks(), api.publicProblems()])
+      .then(async ([sessionResult, casesResult, regionsResult]) => {
         if (!active) return
         if (casesResult.status === 'fulfilled') setPublicCases(casesResult.value.items)
+        if (regionsResult.status === 'fulfilled') {
+          setPublicRegions(regionsResult.value.regions)
+          setAssessmentRegions(regionsResult.value.assessment_regions || [])
+        }
         if (sessionResult.status === 'fulfilled' && sessionResult.value) {
           setUser(sessionResult.value)
           setAccessMode('manager')
@@ -77,7 +82,7 @@ export default function App() {
 
   const logout = async () => {
     try { await api.logout() } catch { /* a sessão local é removida mesmo sem resposta */ }
-    setUser(null); setAccessMode(null); setDiagnostic(null); setRegionalContext(null); setProblems([]); setSelected(null); setWorkflowProblem(null)
+    setUser(null); setAccessMode('citizen'); setDiagnostic(null); setRegionalContext(null); setProblems([]); setSelected(null); setWorkflowProblem(null)
   }
 
   const loadMore = async () => {
@@ -101,9 +106,8 @@ export default function App() {
   }, [])
 
   if (restoring) return <div className="boot-screen"><LoaderCircle className="spin" size={24} /><strong>Conectando ao Écodados</strong><span>Restaurando sessão segura e contratos do backend…</span></div>
-  if (!user && accessMode === 'citizen') return <PublicExperience publicCases={publicCases} onExit={() => setAccessMode(null)} />
-  if (!user && accessMode === 'manager') return <AuthView onAuthenticated={authenticated} onBack={() => setAccessMode(null)} />
-  if (!user) return <AccessPortal onManager={() => setAccessMode('manager')} onCitizen={() => setAccessMode('citizen')} />
+  if (!user && accessMode === 'citizen') return <PublicExperience publicCases={publicCases} publicRegions={publicRegions} assessmentRegions={assessmentRegions} onExit={() => setAccessMode('manager')} />
+  if (!user && accessMode === 'manager') return <AuthView onAuthenticated={authenticated} onBack={() => setAccessMode('citizen')} />
   if (!user.jurisdiction_confirmed) return <JurisdictionGate user={user} onConfirmed={authenticated} onExit={logout} />
 
   return (
@@ -111,7 +115,7 @@ export default function App() {
       <Header user={user} view={view} onView={setView} onLogout={logout} />
       {globalError && <div className="global-error">{globalError}<button onClick={() => setGlobalError('')}>×</button></div>}
       <div className="app-content">
-        {view === 'panel' ? <Dashboard diagnostic={diagnostic} regionalContext={regionalContext} items={problems} loading={loading} onOpen={openProblem} onLoadMore={loadMore} hasMore={!fullStarted || Boolean(nextCursor)} onViewMap={() => setView('map')} /> : <Suspense fallback={<div className="page-loader"><LoaderCircle className="spin" /> Preparando mapa climático…</div>}><MapContainer problems={problems} publicCases={publicCases} regionalContext={regionalContext} jurisdiction={user.jurisdiction} onOpenProblem={openProblem} onPanel={() => setView('panel')} /></Suspense>}
+        {view === 'panel' ? <Dashboard diagnostic={diagnostic} regionalContext={regionalContext} items={problems} loading={loading} onOpen={openProblem} onLoadMore={loadMore} hasMore={!fullStarted || Boolean(nextCursor)} onViewMap={() => setView('map')} /> : <Suspense fallback={<div className="page-loader"><LoaderCircle className="spin" /> Preparando mapa climático…</div>}><MapContainer problems={problems} publicCases={publicCases} publicRegions={publicRegions} assessmentRegions={assessmentRegions} regionalContext={regionalContext} jurisdiction={user.jurisdiction} onOpenProblem={openProblem} onPanel={() => setView('panel')} /></Suspense>}
       </div>
       <ProblemDetail key={selected?.id || 'none'} problem={selected} open={Boolean(selected)} onClose={() => setSelected(null)} onResolve={(problem) => { setSelected(null); setWorkflowProblem(problem) }} />
       <Workflow key={`${diagnostic?.prioritization_run_id || 'none'}:${workflowProblem?.id || 'none'}`} problem={workflowProblem} runId={diagnostic?.prioritization_run_id} open={Boolean(workflowProblem)} onClose={() => setWorkflowProblem(null)} />

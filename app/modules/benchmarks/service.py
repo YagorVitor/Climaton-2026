@@ -37,6 +37,7 @@ from app.modules.benchmarks.models import (
     BenchmarkSimilarityOutput,
     BenchmarkStatus,
     BenchmarkTargetProblem,
+    PublicBenchmarkMapPoint,
     SimilarBenchmarkCase,
 )
 from app.modules.benchmarks.repository import BenchmarkRepository
@@ -247,9 +248,24 @@ class BenchmarkService:
         matches.sort(key=lambda item: (-item.confidence, item.case.id))
         return matches[:limit]
 
-    async def public_points(self, *, limit: int) -> list[BenchmarkCaseRecord]:
+    async def public_points(self, *, limit: int) -> list[PublicBenchmarkMapPoint]:
         await self._repository.ensure_ready()
-        return await self._repository.list_approved(limit=limit)
+        points: list[PublicBenchmarkMapPoint] = []
+        for case in await self._repository.list_approved(limit=limit):
+            problem = await self._problem_repository.get_problem(case.problem_id)
+            geometry = problem.jurisdiction.regional_geometry if problem is not None else None
+            if geometry is None and problem is not None:
+                geometry = await self._problem_repository.get_regional_geometry(
+                    entity_id=problem.jurisdiction.entity_id,
+                    mapping_version=problem.jurisdiction.mapping_version,
+                )
+            points.append(
+                PublicBenchmarkMapPoint(
+                    case=case,
+                    position=geometry.centroid if geometry is not None else None,
+                )
+            )
+        return points
 
     async def _ensure_ready(self) -> None:
         await self._repository.ensure_ready()

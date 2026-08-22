@@ -44,6 +44,10 @@ from app.modules.problems.repository import ProblemRepository
 from app.modules.problems.schemas import (
     DiagnosticResponse,
     ManagerGeospatialContextResponse,
+    PublicAssessmentRegion,
+    PublicProblemListResponse,
+    PublicProblemMapItem,
+    PublicProblemRegion,
     RankedProblemResponse,
     RegionalMetricsResponse,
     RegionalPriorityCluster,
@@ -51,6 +55,36 @@ from app.modules.problems.schemas import (
     SelectionRequest,
     ranked_problem_response,
 )
+
+IBGE_STATE_CODES = {
+    "11": "RO",
+    "12": "AC",
+    "13": "AM",
+    "14": "RR",
+    "15": "PA",
+    "16": "AP",
+    "17": "TO",
+    "21": "MA",
+    "22": "PI",
+    "23": "CE",
+    "24": "RN",
+    "25": "PB",
+    "26": "PE",
+    "27": "AL",
+    "28": "SE",
+    "29": "BA",
+    "31": "MG",
+    "32": "ES",
+    "33": "RJ",
+    "35": "SP",
+    "41": "PR",
+    "42": "SC",
+    "43": "RS",
+    "50": "MS",
+    "51": "MT",
+    "52": "GO",
+    "53": "DF",
+}
 
 _NON_CANDIDATE_CLASSIFICATIONS = {
     ScoreClassification.NAO_AVALIADO,
@@ -350,6 +384,110 @@ class ProblemService:
             geometry=geometry,
             metrics=metrics,
             priority_clusters=clusters,
+        )
+
+    async def public_problems(self, *, region_limit: int) -> PublicProblemListResponse:
+        """Return public top-three aggregates for all ready, georeferenced regions."""
+
+        await self._repository.ensure_ready()
+        regions: list[PublicProblemRegion] = []
+        seen_scopes: set[tuple[str, str, Sector]] = set()
+        runs = await self._repository.list_ready_prioritizations(limit=region_limit * 3)
+        for run in runs:
+            scope_key = (run.jurisdiction.entity_id, run.jurisdiction.mapping_version, run.sector)
+            if scope_key in seen_scopes:
+                continue
+            geometry = run.jurisdiction.regional_geometry
+            if geometry is None:
+                geometry = await self._repository.get_regional_geometry(
+                    entity_id=run.jurisdiction.entity_id,
+                    mapping_version=run.jurisdiction.mapping_version,
+                )
+            if geometry is None:
+                continue
+            results = await self._repository.list_ranked_results(
+                run.id, after_rank=0, limit=max(run.ranked_count, 1)
+            )
+            problem_lookup = {
+                problem.id: problem
+                for problem in await self._repository.list_problems_by_ids(
+                    [result.problem_id for result in results]
+                )
+            }
+            items: list[PublicProblemMapItem] = []
+            for result in results[:3]:
+                problem = problem_lookup.get(result.problem_id)
+                if (
+                    problem is None
+                    or result.rank is None
+                    or result.priority_score is None
+                    or result.priority_band is None
+                ):
+                    continue
+                items.append(
+                    PublicProblemMapItem(
+                        id=problem.id,
+                        rank=result.rank,
+                        axis_name=problem.axis_name,
+                        component_identifier=problem.component_identifier,
+                        item_identifier=problem.item_identifier,
+                        description=problem.source_description,
+                        maturity_status=problem.maturity_status.value,
+                        priority_score=result.priority_score,
+                        priority_band=result.priority_band,
+                        coverage=result.coverage,
+                        confidence=result.confidence,
+                        is_top_three=True,
+                    )
+                )
+            if not items:
+                continue
+            regions.append(
+                PublicProblemRegion(
+                    id=run.id,
+                    entity_id=run.jurisdiction.entity_id,
+                    region_name=run.jurisdiction.entity_name,
+                    region_type=run.jurisdiction.entity_type,
+                    state_code=run.jurisdiction.state,
+                    city=run.jurisdiction.city,
+                    sector=run.sector,
+                    run_version=run.run_version,
+                    geometry=geometry,
+                    ranked_problem_count=run.ranked_count,
+                    high_priority_count=sum(
+                        result.priority_band is PriorityBand.RED for result in results
+                    ),
+                    medium_priority_count=sum(
+                        result.priority_band is PriorityBand.YELLOW for result in results
+                    ),
+                    lower_priority_count=sum(
+                        result.priority_band is PriorityBand.GREEN for result in results
+                    ),
+                    items=items,
+                )
+            )
+            seen_scopes.add(scope_key)
+            if len(regions) >= region_limit:
+                break
+        assessment_regions: list[PublicAssessmentRegion] = []
+        aggregates = await self._repository.list_public_assessment_aggregates(limit=region_limit)
+        for aggregate in aggregates:
+            geometry = await self._repository.get_latest_regional_geometry(
+                entity_id=aggregate.entity_id
+            )
+            state_code = IBGE_STATE_CODES.get(aggregate.entity_id[:2])
+            if geometry is None or state_code is None:
+                continue
+            assessment_regions.append(
+                PublicAssessmentRegion.from_aggregate(
+                    aggregate,
+                    state_code=state_code,
+                    geometry=geometry,
+                )
+            )
+        return PublicProblemListResponse(
+            regions=regions,
+            assessment_regions=assessment_regions,
         )
 
     async def select(

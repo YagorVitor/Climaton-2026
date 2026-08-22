@@ -133,6 +133,23 @@ O endpoint autenticado `GET /api/v1/manager/geospatial-context` reúne escopo, m
 métricas e um agregado regional do mesmo ranking autorizado. Sem malha compatível, retorna
 `PENDING_GEOMETRY`; o frontend mantém a visão nacional e não simula pontos.
 
+O endpoint público `GET /api/v1/public/problems` reúne todas as regiões que já possuem ranking
+`READY` e geometria versionada. O gestor abre inicialmente na própria jurisdição e pode alternar
+para **Ver Brasil**; essa expansão reutiliza rankings persistidos e não executa nova classificação.
+Regiões ainda não materializadas ou sem geometria aprovada não são simuladas no mapa.
+
+O mesmo contrato expõe `assessment_regions` para visualizar a cobertura nacional do CSV sem
+inventar prioridades. A camada informa denominador, itens avaliados e distribuição de maturidade
+por entidade. As malhas simplificadas oficiais são sincronizadas pelos códigos IBGE observados na
+importação:
+
+```bash
+public-map-sync --limit 100
+```
+
+O comando ignora consolidados e confidenciais, valida GeoJSON e persiste fonte e versão. Rankings
+continuam aparecendo separadamente e somente quando estiverem `READY`.
+
 Como rubricas, fontes contextuais e faixas ainda não foram aprovadas, o comando cria o diagnóstico
 como `PENDING_METHODOLOGY`, sem top 3 ou pontuação fictícia. O calculador só produz `READY` quando
 cada candidato possui impacto, urgência, governabilidade e viabilidade na escala 0–5, com versão da
@@ -285,6 +302,7 @@ Rotas desta etapa:
 - `POST /api/v1/manager/resolutions/{id}/benchmark`: submissão autorizada para revisão.
 - `POST /api/v1/review/benchmark-cases/{id}/decision`: decisão administrativa de publicação.
 - `GET /api/v1/manager/problems/{id}/benchmarks`: casos similares por IA e contato institucional.
+- `GET /api/v1/public/problems`: agregados e top 3 sanitizados das regiões publicadas no mapa.
 - `GET /api/v1/public/benchmarks`: pontos roxos sanitizados, sem contato.
 - `GET /docs`: documentação OpenAPI interativa.
 

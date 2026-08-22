@@ -10,6 +10,7 @@ from app.modules.benchmarks.models import (
     BenchmarkReviewDecision,
     BenchmarkStatus,
 )
+from app.modules.problems.models import GeoPoint
 
 
 class BenchmarkSubmissionRequest(BaseModel):
@@ -81,6 +82,7 @@ class BenchmarkPublicPoint(BaseModel):
     axis_name: str
     component_identifier: str
     item_identifier: str
+    position: GeoPoint | None = None
 
 
 class BenchmarkPublicListResponse(BaseModel):

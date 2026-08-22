@@ -162,6 +162,10 @@ async def test_reviewed_purple_point_hides_public_contact_and_shows_it_to_manage
         assert public.status_code == 200
         point = public.json()["items"][0]
         assert point["marker_color"] == "PURPLE"
+        assert point["position"] == {
+            "type": "Point",
+            "coordinates": [-47.8825, -15.7942],
+        }
         assert "contact" not in public.text
         assert "email" not in public.text
 

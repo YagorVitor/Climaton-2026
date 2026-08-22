@@ -29,9 +29,9 @@ Não trate uma rota interna ou planejada como disponível. A fonte executável c
 | Chatbot temporário | 1 rota implementada | Disponível durante questionário/plano ativo |
 | Resolução e relatório privado | 2 rotas implementadas | Disponível após todas as etapas |
 | Benchmarking revisado | 4 rotas implementadas | Ponto público sem contato; modal autenticado |
-| Visão pública/cidadão | 1 rota parcial de benchmark | Mapa completo ainda não implementado |
+| Visão pública/cidadão | 2 rotas públicas de leitura | Regiões com ranking `READY` e geometria aprovada; benchmarks revisados |
 
-Total validado no OpenAPI: **24 operações HTTP implementadas**.
+Total validado no OpenAPI: **25 operações HTTP implementadas**.
 
 ## Convenções globais
 
@@ -1053,6 +1053,69 @@ Finalidade: aprovar ou rejeitar publicação e oferta do contato previamente aut
 A revisão humana é a única transição que torna um caso elegível. A IA não chama esta rota nem
 altera o estado.
 
+## Visão pública multi-regional
+
+### `GET /api/v1/public/problems`
+
+**Status:** implementada, pública e sanitizada.
+
+Finalidade: fornecer ao mapa a visão nacional das regiões que já possuem ranking completo
+`READY` e geometria territorial versionada. O gestor inicia no seu próprio contexto autenticado e
+pode escolher **Ver Brasil** para carregar esses mesmos agregados públicos; o cidadão recebe a
+visão nacional diretamente.
+
+- Autenticação/headers/body: não se aplica.
+- Query: `region_limit`, inteiro de 1 a 100, padrão 50.
+- Paginação: limite de regiões; ainda não há cursor.
+- Sucesso: `200 OK` com `regions[]` e `assessment_regions[]`. `regions` contém somente rankings
+  `READY`, com setor, versão, contagens por faixa e top 3. `assessment_regions` contém a cobertura
+  territorial pública da versão mais recente do CSV, com geometria oficial, contagem avaliada,
+  denominador, cobertura e distribuição de maturidade.
+
+Exemplo sintético:
+
+```http
+GET /api/v1/public/problems?region_limit=50
+```
+
+```json
+{
+  "regions": [],
+  "assessment_regions": [
+    {
+      "id": "<codigo_ibge>",
+      "region_name": "<regiao_publicada>",
+      "region_type": "municipio",
+      "state_code": "UF",
+      "assessment_version": "<versao_da_avaliacao>",
+      "data_import_id": "<importacao_versionada>",
+      "geometry": {
+        "centroid": {"type": "Point", "coordinates": [-49.5, -19.5]},
+        "bounding_box": {"coordinates": [-50.0, -20.0, -49.0, -19.0]},
+        "boundary": {"type": "Polygon", "coordinates": []},
+        "source_id": "ibge-api-malhas-v3",
+        "source_version": "ibge-malhas-v3-minima"
+      },
+      "item_count": 45,
+      "evaluated_count": 43,
+      "coverage": "0.9555555555555555555555555556",
+      "maturity_counts": {
+        "SEM_PROGRESSO": 10,
+        "INICIAL": 15,
+        "INTERMEDIARIO": 12,
+        "AVANCADO": 6,
+        "NAO_AVALIADO": 2
+      }
+    }
+  ]
+}
+```
+
+A geometria representa o território agregado, não a coordenada física de um problema. Regiões sem
+geometria aprovada são omitidas. A distribuição de maturidade reproduz o CSV e não deve ser chamada
+de prioridade. `regions[].items` reutiliza o top 3 persistido e não dispara nova classificação. A
+resposta não contém comentários confidenciais, contato, dados do gestor ou histórico de IA.
+
 ### `GET /api/v1/public/benchmarks`
 
 **Status:** implementada, pública e sanitizada.
@@ -1063,11 +1126,12 @@ Finalidade: listar casos aprovados que devem aparecer como pontos roxos.
 - Query: `limit`, inteiro de 1 a 200, padrão 100.
 - Paginação: limite simples; ainda não há cursor.
 - Sucesso: `200 OK` com `items[]`: `id`, `marker_color="PURPLE"`, resumo público genérico,
-  cidade/UF, eixo, componente e item.
+  cidade/UF, eixo, componente, item e `position` opcional.
 
-Esta resposta não contém e-mail, contato, solução, relatório, conversa, coordenadas ou dados do
-gestor. Como ainda não há coordenadas aprovadas nem provedor de mapa, o frontend não deve inventar
-latitude/longitude; o ponto geográfico completo depende dessa etapa posterior.
+`position`, quando disponível, é somente o centroide de uma geometria regional aprovada e
+versionada associada ao problema original. Sem essa geometria, seu valor é `null` e o frontend não
+deve inventar latitude/longitude. A resposta não contém e-mail, contato, solução, relatório,
+conversa ou dados do gestor.
 
 ### `GET /api/v1/manager/problems/{problem_id}/benchmarks`
 
@@ -1227,7 +1291,6 @@ possuem schemas aprovados e não devem ser chamados pelo frontend.
 | Verificação de e-mail | `POST /api/v1/auth/verify-email` | Não implementada |
 | Consulta direta de CEP | `GET /api/v1/locations/cep/{cep}` | Não implementada |
 | Contestação | `POST /api/v1/manager/prioritizations/{id}/contest` | Não implementada |
-| Problemas públicos | `GET /api/v1/public/problems` | Não implementada |
 | Detalhe público | `GET /api/v1/public/problems/{problem_id}` | Não implementada |
 | Ações públicas | `GET /api/v1/public/actions` | Não implementada |
 | Ouvidoria municipal | `GET /api/v1/public/municipalities/{id}/ombudsman` | Não implementada |
@@ -1266,6 +1329,7 @@ GET   /api/v1/manager/action-plans/{action_plan_id}/resolution
 POST  /api/v1/manager/resolutions/{resolution_id}/benchmark
 POST  /api/v1/review/benchmark-cases/{case_id}/decision
 GET   /api/v1/manager/problems/{problem_id}/benchmarks
+GET   /api/v1/public/problems
 GET   /api/v1/public/benchmarks
 ```
 <!-- OPENAPI_OPERATIONS_END -->

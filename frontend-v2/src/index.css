@@ -202,7 +202,7 @@ body { min-width: 320px; background: var(--sand); }
 .mapboxgl-popup-content { padding: 16px !important; border-radius: 15px !important; box-shadow: 0 15px 38px rgba(5,47,42,.22) !important; }
 .territory-marker, .benchmark-marker, .user-location-marker { display: grid; place-items: center; border: 4px solid white; color: white; box-shadow: 0 9px 24px rgba(3,42,36,.3); }
 .territory-marker { width: 52px; height: 52px; border-radius: 50% 50% 50% 14%; font-size: 13px; font-weight: 900; }
-.territory-marker--red { background: #e4584b; }.territory-marker--yellow { background: #e9a238; }.territory-marker--green { background: #2fb67c; }
+.territory-marker--red { background: #e4584b; }.territory-marker--yellow { background: #e9a238; }.territory-marker--green { background: #2fb67c; }.territory-marker--purple { background: #7c3aed; }.territory-marker--coverage { background: #0f766e; border-color: rgba(204, 251, 241, 0.95); }
 .benchmark-marker { width: 38px; height: 38px; border-radius: 50%; background: #7c3aed; font-size: 11px; font-weight: 900; }
 .user-location-marker { width: 20px; height: 20px; border-radius: 50%; background: #1677ff; box-shadow: 0 0 0 8px rgba(22,119,255,.16); }
 .map-popup { min-width: 220px; display: grid; gap: 7px; color: var(--ink); }
@@ -210,8 +210,11 @@ body { min-width: 320px; background: var(--sand); }
 .map-popup > strong { font-family: Georgia, serif; font-size: 18px; }
 .map-popup p { margin: 0; color: var(--muted); font-size: 10px; line-height: 1.5; }
 .map-popup button { margin-top: 4px; padding: 9px 11px; border: 0; border-radius: 9px; color: white; background: var(--forest-950); font-size: 10px; font-weight: 800; }
+.map-feedback button { border: 0; border-radius: 999px; padding: 5px 8px; color: #78350f; background: #fff; font-size: 10px; font-weight: 800; }
+.notice--warning { border-color: #f3d58a; background: #fff8e3; color: #855419; }
 .map-rank { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: #21794f; background: #e8f6ed; font-family: Georgia, serif; font-size: 11px; font-weight: 700; }
 .map-rank--red { color: #b63f35; background: #ffebe8; }.map-rank--yellow { color: #9a6619; background: #fff3d8; }
+.map-rank--coverage { color: #115e59; background: #ccfbf1; }
 .regional-metrics-panel { position: absolute; right: 16px; bottom: 16px; z-index: 20; width: min(255px, calc(100% - 32px)); overflow: hidden; border: 1px solid rgba(255,255,255,.7); border-radius: 17px; color: var(--ink); background: rgba(255,255,255,.93); box-shadow: 0 16px 44px rgba(8,40,35,.16); backdrop-filter: blur(16px); }
 .regional-metrics-panel header { display: flex; align-items: center; justify-content: space-between; padding: 13px 14px 10px; }
 .regional-metrics-panel header div { display: grid; gap: 2px; }.regional-metrics-panel header span { color: var(--mint-600); font-size: 8px; font-weight: 850; letter-spacing: .09em; text-transform: uppercase; }.regional-metrics-panel header strong { font-size: 11px; }.regional-metrics-panel header svg { color: var(--mint-600); }

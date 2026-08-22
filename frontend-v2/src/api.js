@@ -225,4 +225,5 @@ export const api = {
     `/manager/problems/${encodeURIComponent(problemId)}/benchmarks?limit=20`,
   ),
   publicBenchmarks: () => request('/public/benchmarks?limit=100', { authenticated: false }),
+  publicProblems: () => request('/public/problems?region_limit=100', { authenticated: false }),
 }

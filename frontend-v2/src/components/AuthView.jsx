@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowRight, Eye, EyeOff, Leaf, LoaderCircle, ShieldCheck } f
 import { useState } from 'react'
 import { api, readableError } from '../api'
 import { maskCep, maskCpf, maskPhone } from '../format'
+import { INSECURE_CONTEXT_MESSAGE, isSecureBrowserContext } from '../utils/security'
 import Brand from './common/Brand'
 
 const initialRegistration = {
@@ -27,9 +28,13 @@ export default function AuthView({ onAuthenticated, onBack }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const insecureContext = !isSecureBrowserContext()
 
   const submitLogin = async (event) => {
     event.preventDefault()
+    if (insecureContext) {
+      setError(INSECURE_CONTEXT_MESSAGE); return
+    }
     setBusy(true); setError('')
     try {
       onAuthenticated(await api.login(login.email.trim(), login.password))
@@ -41,6 +46,9 @@ export default function AuthView({ onAuthenticated, onBack }) {
   const submitRegistration = async (event) => {
     event.preventDefault()
     setError(''); setNotice('')
+    if (insecureContext) {
+      setError(INSECURE_CONTEXT_MESSAGE); return
+    }
     if (registration.password !== registration.password_confirmation) {
       setError('As senhas não coincidem.'); return
     }
@@ -91,6 +99,7 @@ export default function AuthView({ onAuthenticated, onBack }) {
           </p>
           {notice && <div className="notice notice--success">{notice}</div>}
           {error && <div className="notice notice--error" role="alert">{error}</div>}
+          {insecureContext && <div className="notice notice--warning" role="alert">Acesso institucional bloqueado nesta URL HTTP. Use HTTPS antes de informar senha, CPF ou telefone.</div>}
 
           {mode === 'login' ? (
             <form onSubmit={submitLogin} className="auth-form">
@@ -103,7 +112,7 @@ export default function AuthView({ onAuthenticated, onBack }) {
                   <button type="button" onClick={() => setShowPassword((value) => !value)} aria-label="Alternar visibilidade da senha">{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button>
                 </div>
               </Field>
-              <button className="button button--primary button--large" disabled={busy}>
+              <button className="button button--primary button--large" disabled={busy || insecureContext} title={insecureContext ? 'Use HTTPS para enviar credenciais.' : undefined}>
                 {busy ? <LoaderCircle className="spin" size={18} /> : <>Entrar no painel <ArrowRight size={18} /></>}
               </button>
             </form>
@@ -125,7 +134,7 @@ export default function AuthView({ onAuthenticated, onBack }) {
                 <input type="password" autoComplete="new-password" minLength={12} value={registration.password} onChange={(event) => updateRegistration('password', event.target.value)} required />
               </Field>
               <Field label="Confirmar senha"><input type="password" autoComplete="new-password" minLength={12} value={registration.password_confirmation} onChange={(event) => updateRegistration('password_confirmation', event.target.value)} required /></Field>
-              <button className="button button--primary button--large field--wide" disabled={busy}>{busy ? <LoaderCircle className="spin" size={18} /> : <>Criar cadastro <ArrowRight size={18} /></>}</button>
+              <button className="button button--primary button--large field--wide" disabled={busy || insecureContext} title={insecureContext ? 'Use HTTPS para enviar dados institucionais.' : undefined}>{busy ? <LoaderCircle className="spin" size={18} /> : <>Criar cadastro <ArrowRight size={18} /></>}</button>
             </form>
           )}
           <button className="auth-switch" type="button" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(''); setNotice('') }}>

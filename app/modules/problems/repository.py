@@ -1,6 +1,7 @@
 """Problem materialization and persisted-ranking repository."""
 
 import asyncio
+from collections import Counter, defaultdict
 from datetime import datetime
 from decimal import Decimal
 from typing import Protocol
@@ -28,6 +29,7 @@ from app.modules.problems.models import (
     ProblemDraft,
     ProblemRecord,
     ProblemSelection,
+    PublicAssessmentAggregate,
     RegionalGeometry,
 )
 
@@ -63,6 +65,12 @@ class ProblemRepository(Protocol):
         self, *, entity_id: str, mapping_version: str
     ) -> RegionalGeometry | None: ...
 
+    async def get_latest_regional_geometry(self, *, entity_id: str) -> RegionalGeometry | None: ...
+
+    async def list_public_assessment_aggregates(
+        self, *, limit: int
+    ) -> list[PublicAssessmentAggregate]: ...
+
     async def save_regional_geometry(
         self,
         *,
@@ -94,6 +102,8 @@ class ProblemRepository(Protocol):
     async def find_current_prioritization(
         self, *, city: str, state: str, sector: Sector
     ) -> PrioritizationRun | None: ...
+
+    async def list_ready_prioritizations(self, *, limit: int) -> list[PrioritizationRun]: ...
 
     async def list_ranked_results(
         self, run_id: str, *, after_rank: int, limit: int
@@ -403,6 +413,81 @@ class MongoProblemRepository:
             RegionalGeometry.model_validate(document["geometry"]) if document is not None else None
         )
 
+    async def get_latest_regional_geometry(self, *, entity_id: str) -> RegionalGeometry | None:
+        document = await self._database["regional_geometries"].find_one(
+            {"entity_id": entity_id},
+            sort=[("created_at", DESCENDING)],
+        )
+        return (
+            RegionalGeometry.model_validate(document["geometry"]) if document is not None else None
+        )
+
+    async def list_public_assessment_aggregates(
+        self, *, limit: int
+    ) -> list[PublicAssessmentAggregate]:
+        latest_import = await self._database["data_imports"].find_one(
+            {"status": "COMPLETED"},
+            {"_id": 1},
+            sort=[("completed_at", DESCENDING), ("_id", DESCENDING)],
+        )
+        if latest_import is None:
+            return []
+        import_id = latest_import["_id"]
+        metadata: dict[str, tuple[str, str, str]] = {}
+        item_counts: Counter[str] = Counter()
+        evaluated_counts: Counter[str] = Counter()
+        maturity_counts: defaultdict[str, Counter[ScoreClassification]] = defaultdict(Counter)
+        cursor = self._database["climate_assessments"].find(
+            {
+                "data_import_id": import_id,
+                "confidentiality_status": "P",
+                "is_consolidated": False,
+                "entity_id": {"$nin": [None, ""]},
+            },
+            {
+                "entity_id": 1,
+                "entity_name": 1,
+                "entity_type": 1,
+                "assessment_version": 1,
+                "score_classification": 1,
+            },
+        )
+        async for document in cursor:
+            entity_id = str(document["entity_id"])
+            metadata.setdefault(
+                entity_id,
+                (
+                    str(document["entity_name"]),
+                    str(document["entity_type"]),
+                    str(document["assessment_version"]),
+                ),
+            )
+            item_counts[entity_id] += 1
+            raw_classification = document.get("score_classification")
+            if raw_classification is not None:
+                classification = ScoreClassification(str(raw_classification))
+                maturity_counts[entity_id][classification] += 1
+                if classification not in {
+                    ScoreClassification.NAO_AVALIADO,
+                    ScoreClassification.NAO_SE_APLICA,
+                }:
+                    evaluated_counts[entity_id] += 1
+        aggregates = [
+            PublicAssessmentAggregate(
+                data_import_id=str(import_id),
+                entity_id=entity_id,
+                entity_name=values[0],
+                entity_type=values[1],
+                assessment_version=values[2],
+                item_count=item_counts[entity_id],
+                evaluated_count=evaluated_counts[entity_id],
+                maturity_counts=dict(maturity_counts[entity_id]),
+            )
+            for entity_id, values in metadata.items()
+        ]
+        aggregates.sort(key=lambda item: (item.entity_type, item.entity_name, item.entity_id))
+        return aggregates[:limit]
+
     async def save_regional_geometry(
         self,
         *,
@@ -577,6 +662,21 @@ class MongoProblemRepository:
             sort=[("created_at", DESCENDING)],
         )
         return _run(document) if document is not None else None
+
+    async def list_ready_prioritizations(self, *, limit: int) -> list[PrioritizationRun]:
+        cursor = (
+            self._database["prioritization_runs"]
+            .find(
+                {
+                    "status": DiagnosticStatus.READY.value,
+                    "persistence_status": "COMPLETED",
+                    "ranked_count": {"$gt": 0},
+                }
+            )
+            .sort("created_at", DESCENDING)
+            .limit(limit)
+        )
+        return [_run(document) async for document in cursor]
 
     async def list_ranked_results(
         self, run_id: str, *, after_rank: int, limit: int

@@ -17,6 +17,7 @@ from app.modules.problems.models import (
     ProblemDraft,
     ProblemRecord,
     ProblemSelection,
+    PublicAssessmentAggregate,
     RegionalGeometry,
 )
 
@@ -32,6 +33,7 @@ class InMemoryProblemRepository:
         self.selections: dict[tuple[str, str], ProblemSelection] = {}
         self.selection_audits: list[dict[str, object]] = []
         self.regional_geometries: dict[tuple[str, str], RegionalGeometry] = {}
+        self.public_assessment_aggregates: list[PublicAssessmentAggregate] = []
 
     async def ensure_ready(self) -> None:
         return None
@@ -99,6 +101,19 @@ class InMemoryProblemRepository:
         self, *, entity_id: str, mapping_version: str
     ) -> RegionalGeometry | None:
         return self.regional_geometries.get((entity_id, mapping_version))
+
+    async def get_latest_regional_geometry(self, *, entity_id: str) -> RegionalGeometry | None:
+        matches = [
+            geometry
+            for (stored_entity_id, _mapping_version), geometry in self.regional_geometries.items()
+            if stored_entity_id == entity_id
+        ]
+        return matches[-1] if matches else None
+
+    async def list_public_assessment_aggregates(
+        self, *, limit: int
+    ) -> list[PublicAssessmentAggregate]:
+        return self.public_assessment_aggregates[:limit]
 
     async def save_regional_geometry(
         self,
@@ -191,6 +206,13 @@ class InMemoryProblemRepository:
             and run.sector is sector
         ]
         return matches[-1] if matches else None
+
+    async def list_ready_prioritizations(self, *, limit: int) -> list[PrioritizationRun]:
+        return [
+            run
+            for run in reversed(self.prioritizations)
+            if run.status is DiagnosticStatus.READY and run.ranked_count > 0
+        ][:limit]
 
     async def list_ranked_results(
         self, run_id: str, *, after_rank: int, limit: int

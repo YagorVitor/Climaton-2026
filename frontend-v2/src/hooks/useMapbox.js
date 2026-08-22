@@ -6,6 +6,7 @@ export function useMapbox(containerRef) {
   const mapRef = useRef(null)
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
+  const [generation, setGeneration] = useState(0)
 
   useEffect(() => {
     const container = containerRef.current
@@ -44,7 +45,10 @@ export function useMapbox(containerRef) {
     }
     const handleContextLost = (event) => {
       event.preventDefault()
-      if (!disposed) setError('O navegador perdeu o contexto gráfico. Recarregue o mapa.')
+      if (!disposed) {
+        setReady(false)
+        setError('O navegador perdeu o contexto gráfico. Recarregue o mapa para tentar novamente.')
+      }
     }
 
     try {
@@ -93,7 +97,7 @@ export function useMapbox(containerRef) {
       }
       if (mapRef.current === instance) mapRef.current = null
     }
-  }, [containerRef])
+  }, [containerRef, generation])
 
   const flyTo = useCallback((coordinates, zoom = 11) => {
     mapRef.current?.flyTo({
@@ -120,5 +124,11 @@ export function useMapbox(containerRef) {
     })
   }, [])
 
-  return { mapRef, ready, error, setError, flyTo, fitBounds }
+  const reload = useCallback(() => {
+    setReady(false)
+    setError('')
+    setGeneration((current) => current + 1)
+  }, [])
+
+  return { mapRef, ready, error, setError, flyTo, fitBounds, reload }
 }

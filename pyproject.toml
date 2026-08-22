@@ -23,6 +23,7 @@ dependencies = [
 climate-import = "app.modules.climate_data.cli:main"
 problems-materialize = "app.modules.problems.cli:main"
 regional-geometry-import = "app.modules.problems.geometry_cli:main"
+public-map-sync = "app.modules.problems.coverage_cli:main"
 action-plans-worker = "app.modules.action_plans.cli:main"
 resolution-reports-worker = "app.modules.resolutions.cli:main"
 

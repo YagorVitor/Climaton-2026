@@ -219,6 +219,21 @@ class ClimateAssessmentSource(BaseModel):
     is_consolidated: bool
 
 
+class PublicAssessmentAggregate(BaseModel):
+    """Public maturity counts for one entity in the latest completed import."""
+
+    model_config = ConfigDict(frozen=True)
+
+    data_import_id: str
+    entity_id: str
+    entity_name: str
+    entity_type: str
+    assessment_version: str
+    item_count: int = Field(ge=1)
+    evaluated_count: int = Field(ge=0)
+    maturity_counts: dict[ScoreClassification, int]
+
+
 class ProblemDraft(BaseModel):
     model_config = ConfigDict(frozen=True)
 

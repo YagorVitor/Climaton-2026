@@ -58,6 +58,7 @@ async def test_openapi_exposes_foundation_under_v1(client: AsyncClient) -> None:
         "/api/v1/manager/questionnaires/{questionnaire_id}/answers",
         "/api/v1/manager/resolutions/{resolution_id}/benchmark",
         "/api/v1/public/benchmarks",
+        "/api/v1/public/problems",
         "/api/v1/ready",
         "/api/v1/review/benchmark-cases/{case_id}/decision",
     }
