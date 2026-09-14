@@ -8,4 +8,6 @@ from app.modules.problems.service import ProblemService
 
 
 def build_problem_service(database: AsyncDatabase[Document]) -> ProblemService:
-    return ProblemService(repository=MongoProblemRepository(database))
+    return ProblemService(
+        repository=MongoProblemRepository(database), automatic_initial_diagnostic=True
+    )

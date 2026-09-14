@@ -86,7 +86,7 @@ def _record(document: Document) -> AiRunRecord:
             output = QuestionnaireModelOutput.model_validate(document["output"])
         elif purpose is AiPurpose.ACTION_PLAN_GENERATION:
             output = ActionPlanModelOutput.model_validate(document["output"])
-        elif purpose is AiPurpose.CHAT_RESPONSE:
+        elif purpose in {AiPurpose.CHAT_RESPONSE, AiPurpose.REGIONAL_ASSISTANT}:
             output = ChatModelOutput.model_validate(document["output"])
         elif purpose is AiPurpose.RESOLUTION_REPORT:
             output = ResolutionReportOutput.model_validate(document["output"])

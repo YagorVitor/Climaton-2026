@@ -4,6 +4,22 @@ const IDEMPOTENCY_PREFIX = 'ecodados-v2-idempotency'
 
 let accessToken = null
 let refreshInFlight = null
+let sessionRevision = 0
+const benchmarkRequests = new Map()
+
+function requireSessionRevision(revision) {
+  if (revision !== sessionRevision) throw new ApiError({ status: 401, code: 'INVALID_SESSION' })
+}
+
+async function fetchWithTimeout(url, options, timeout = 60000) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeout)
+  try {
+    return await fetch(url, { ...options, signal: controller.signal })
+  } catch (error) {
+    throw new ApiError({ status: 0, code: error.name === 'AbortError' ? 'REQUEST_TIMEOUT' : 'NETWORK_ERROR' })
+  } finally { clearTimeout(timer) }
+}
 
 function requestId() {
   return crypto.randomUUID()
@@ -37,6 +53,8 @@ function saveSession(refreshToken, user) {
 }
 
 function forgetSession() {
+  sessionRevision += 1
+  refreshInFlight = null
   accessToken = null
   sessionStorage.removeItem(SESSION_KEY)
 }
@@ -79,45 +97,50 @@ async function parse(response) {
 
 async function refresh() {
   if (refreshInFlight) return refreshInFlight
+  const revision = sessionRevision
   const saved = storedSession()
   if (!saved?.refreshToken) {
     throw new ApiError({ status: 401, code: 'INVALID_SESSION', message: 'Sua sessão expirou.' })
   }
-  refreshInFlight = fetch(`${API_BASE}/auth/refresh`, {
+  refreshInFlight = fetchWithTimeout(`${API_BASE}/auth/refresh`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Request-ID': requestId() },
     body: JSON.stringify({ refresh_token: saved.refreshToken }),
   })
     .then(parse)
     .then((tokens) => {
+      requireSessionRevision(revision)
       accessToken = tokens.access_token
       saveSession(tokens.refresh_token, saved.user)
       return saved.user
     })
     .catch((error) => {
-      forgetSession()
+      if (revision === sessionRevision && (error.status === 401 || error.status === 403)) forgetSession()
       throw error
     })
     .finally(() => {
-      refreshInFlight = null
+      if (revision === sessionRevision) refreshInFlight = null
     })
   return refreshInFlight
 }
 
 async function request(path, options = {}) {
+  const revision = sessionRevision
   const {
     method = 'GET', body, authenticated = true, idempotency, retry = true,
   } = options
   if (authenticated && !accessToken) await refresh()
+  if (authenticated) requireSessionRevision(revision)
   const headers = { 'X-Request-ID': requestId() }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (authenticated && accessToken) headers.Authorization = `Bearer ${accessToken}`
   if (idempotency) headers['Idempotency-Key'] = idempotency
-  const response = await fetch(`${API_BASE}${path}`, {
+  const response = await fetchWithTimeout(`${API_BASE}${path}`, {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   })
+  if (authenticated) requireSessionRevision(revision)
   if (authenticated && retry && response.status === 401) {
     await refresh()
     return request(path, { ...options, retry: false })
@@ -128,6 +151,11 @@ async function request(path, options = {}) {
 export function readableError(error, fallback = 'Não foi possível concluir a operação.') {
   if (!(error instanceof ApiError)) return fallback
   const messages = {
+    REQUEST_TIMEOUT: 'A resposta demorou mais que o esperado. Tente novamente.',
+    NETWORK_ERROR: 'Não foi possível conectar ao serviço. Confira a conexão e tente novamente.',
+    BENCHMARK_CONFLICT: 'Este caso já foi enviado ou revisado. Atualize a lista para consultar o estado atual.',
+    BENCHMARK_INVALID_STATE: 'Aguarde a conclusão do relatório antes de enviar o benchmark.',
+    BENCHMARK_SIMILARITY_UNAVAILABLE: 'A consulta de casos semelhantes está indisponível. Tente novamente em instantes.',
     CEP_NOT_FOUND: 'CEP institucional não encontrado. Confira o número informado.',
     CEP_SERVICE_UNAVAILABLE: 'A consulta de CEP está indisponível. Tente novamente em instantes.',
     INVALID_CREDENTIALS: 'E-mail ou senha inválidos.',
@@ -139,20 +167,24 @@ export function readableError(error, fallback = 'Não foi possível concluir a o
     .map((detail) => detail?.message || detail?.msg)
     .filter(Boolean)
     .join(' ')
-  const text = validation || messages[error.code] || error.message || fallback
-  return `${text}${error.requestId ? ` · request_id ${error.requestId}` : ''}`
+  const text = messages[error.code] || validation || (error.status >= 500 ? fallback : error.message) || fallback
+  return text
 }
 
 export const api = {
   storedUser: () => safeUser(storedSession()?.user),
   restore: async () => {
     if (!storedSession()?.refreshToken) return null
-    return refresh()
+    await refresh()
+    const user = safeUser(await request('/auth/me'))
+    saveSession(storedSession()?.refreshToken, user)
+    return user
   },
   login: async (email, password) => {
     const result = await request('/auth/login', {
       method: 'POST', body: { email, password }, authenticated: false,
     })
+    forgetSession()
     accessToken = result.tokens.access_token
     const user = safeUser(result.user)
     saveSession(result.tokens.refresh_token, user)
@@ -162,11 +194,11 @@ export const api = {
     method: 'POST', body: payload, authenticated: false,
   }),
   logout: async () => {
-    try {
-      if (storedSession()?.refreshToken) await request('/auth/logout', { method: 'POST' })
-    } finally {
-      forgetSession()
-    }
+    const token = accessToken
+    forgetSession()
+    if (token) await parse(await fetchWithTimeout(`${API_BASE}/auth/logout`, {
+      method: 'POST', headers: { Authorization: `Bearer ${token}`, 'X-Request-ID': requestId() },
+    }))
   },
   updateProfile: async (payload) => {
     const user = safeUser(await request('/manager/profile', { method: 'PATCH', body: payload }))
@@ -174,6 +206,8 @@ export const api = {
     return user
   },
   topProblems: () => request('/manager/problems/top'),
+  assistantContext: () => request('/manager/assistant/context'),
+  askAssistant: (question) => request('/manager/assistant/questions', { method: 'POST', body: { question } }),
   geospatialContext: () => request('/manager/geospatial-context'),
   problems: ({ limit = 20, cursor } = {}) => {
     const query = new URLSearchParams({ limit: String(limit) })
@@ -221,9 +255,16 @@ export const api = {
     `/manager/resolutions/${encodeURIComponent(resolutionId)}/benchmark`,
     { method: 'POST', body: payload },
   ),
-  similarBenchmarks: (problemId) => request(
-    `/manager/problems/${encodeURIComponent(problemId)}/benchmarks?limit=20`,
-  ),
+  similarBenchmarks: (problemId) => {
+    const key = `${sessionRevision}:${problemId}`
+    if (!benchmarkRequests.has(key)) benchmarkRequests.set(key,
+      request(`/manager/problems/${encodeURIComponent(problemId)}/benchmarks?limit=20`)
+        .finally(() => benchmarkRequests.delete(key)))
+    return benchmarkRequests.get(key)
+  },
+  reviewBenchmarks: (status, offset = 0) => request(`/review/benchmark-cases?${new URLSearchParams({ status, offset, limit: 20 })}`),
+  reviewBenchmarkDetail: id => request(`/review/benchmark-cases/${encodeURIComponent(id)}`),
+  reviewBenchmark: (id, payload) => request(`/review/benchmark-cases/${encodeURIComponent(id)}/decision`, { method: 'POST', body: payload }),
   publicBenchmarks: () => request('/public/benchmarks?limit=100', { authenticated: false }),
   publicProblems: () => request('/public/problems?region_limit=100', { authenticated: false }),
 }

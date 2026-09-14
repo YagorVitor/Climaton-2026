@@ -341,7 +341,7 @@ persistido. Senhas usam Argon2id. Access e refresh tokens são opacos, e somente
 armazenados. A rotação invalida o par anterior de imediato. Sessões e limites de tentativa têm TTL
 no MongoDB. O login usa resposta genérica para reduzir enumeração de contas.
 
-O CEP é consultado server-side em `https://brasilapi.com.br/cep/v2/{cep}`, com timeout,
+O CEP é consultado server-side em `https://brasilapi.com.br/api/cep/v2/{cep}`, com timeout,
 retentativas limitadas e circuit breaker. Alterar o CEP redefine a confirmação da jurisdição, e o
 gestor precisa confirmá-la em uma requisição posterior.
 

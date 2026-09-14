@@ -16,10 +16,18 @@ from app.modules.auth.schemas import (
     RegisterRequest,
     RegistrationResponse,
     TokenResponse,
+    UserResponse,
 )
 from app.modules.auth.service import IdentityService
 
 router = APIRouter(prefix="/auth")
+
+
+@router.get("/me", response_model=UserResponse)
+async def current_user(
+    identity: Annotated[AuthenticatedIdentity, Depends(current_identity)],
+) -> UserResponse:
+    return UserResponse.model_validate(identity.user.model_dump())
 
 
 @router.post("/register", response_model=RegistrationResponse, status_code=status.HTTP_201_CREATED)

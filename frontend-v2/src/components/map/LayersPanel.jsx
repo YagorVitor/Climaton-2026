@@ -1,4 +1,4 @@
-import { ArrowRight, ChevronDown, Layers3, Search, SlidersHorizontal } from 'lucide-react'
+import { ArrowRight, ChevronDown, Layers3, Search, SlidersHorizontal } from '../common/Icons'
 import { priorityMeta, problemTitle, score } from '../../format'
 
 export default function LayersPanel({
@@ -19,6 +19,7 @@ export default function LayersPanel({
   publicScope = false,
   pointCount = 0,
   benchmarkCount = 0,
+  positionedBenchmarkCount = 0,
 }) {
   return (
     <aside className="map-layer-interface absolute inset-0 z-20 pointer-events-none">
@@ -26,18 +27,18 @@ export default function LayersPanel({
         <Search size={17} />
         <input className="min-w-0 flex-1 border-0 bg-transparent text-sm text-ink outline-none" value={query} onChange={(event) => onQuery(event.target.value)} placeholder="Buscar região ou prioridade" aria-label="Buscar região ou prioridade climática" />
       </div>
-      <details className="map-layer-details pointer-events-auto absolute bottom-3 left-3 sm:bottom-4 sm:left-4">
+      <details open={query ? true : undefined} className="map-layer-details pointer-events-auto absolute bottom-3 left-3 sm:bottom-4 sm:left-4">
         <summary className="flex h-11 list-none items-center gap-2 rounded-xl border border-black/10 bg-white px-3.5 text-sm font-bold text-forest-950 shadow-soft transition hover:bg-mint-50">
           <Layers3 size={17} /> Camadas
           <span className="rounded-md bg-forest-900 px-1.5 py-0.5 text-[10px] text-white">{pointCount}</span>
           <ChevronDown size={15} className="details-chevron transition" />
         </summary>
-        <div className="glass-panel absolute bottom-14 left-0 flex max-h-[min(590px,calc(100vh-160px))] w-[310px] flex-col rounded-2xl p-4">
+        <div className="glass-panel absolute bottom-14 left-0 flex max-h-[min(590px,calc(100vh-160px))] w-[min(310px,calc(100vw-1.5rem))] flex-col rounded-2xl p-4">
           <div className="flex items-start justify-between gap-3">
             <div><span className="eyebrow">{publicScope ? 'Visão pública' : 'Jurisdição atual'}</span><h2 className="mt-1 font-display text-base font-bold text-forest-950">{scopeLabel || 'Camadas do mapa'}</h2></div>
             <SlidersHorizontal className="text-mint-600" size={18} />
           </div>
-          {problems.length > 0 && (
+          {axes.length > 0 && (
             <select className="mt-4 h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-ink" value={axis} onChange={(event) => onAxis(event.target.value)} aria-label="Filtrar prioridades por eixo">
               <option value="all">Todos os eixos</option>
               {axes.map((item) => <option key={item} value={item}>{item}</option>)}
@@ -46,7 +47,8 @@ export default function LayersPanel({
           <div className="mt-3 grid grid-cols-1 gap-2">
             <label className="layer-toggle"><input type="checkbox" checked={layers.priorities} onChange={() => onLayer('priorities')} /><span className="bg-red-500" /> Prioridades</label>
           </div>
-          {benchmarkCount > 0 && <p className="mt-3 rounded-xl bg-violet-50 p-3 text-[10px] leading-4 text-violet-700">{benchmarkCount} casos benchmark estão disponíveis na listagem, mas não aparecem no globo enquanto não possuírem geometria aprovada.</p>}
+          <label className="layer-toggle mt-2"><input type="checkbox" checked={layers.benchmarks} onChange={() => onLayer('benchmarks')} /><span className="bg-violet-500" /> Benchmarks aprovados</label>
+          {benchmarkCount > 0 && <p className="mt-3 rounded-xl bg-violet-50 p-3 text-[10px] leading-4 text-violet-700">{positionedBenchmarkCount} de {benchmarkCount} casos possuem posição regional no mapa. Os demais continuam disponíveis no painel completo.</p>}
           <div className="mt-3 min-h-0 flex-1 overflow-y-auto pr-1">
             {assessmentRegions.map((region) => (
               <button type="button" className="group grid w-full grid-cols-[32px_1fr_18px] items-center gap-2 border-b border-slate-100 py-3 text-left" key={`assessment:${region.id}`} onClick={() => onSelectRegion?.(region)} aria-label={`Ver dados climáticos de ${region.region_name}`}>

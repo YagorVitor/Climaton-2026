@@ -10,6 +10,35 @@ from app.modules.problems.models import (
 )
 
 
+@pytest.mark.parametrize(
+    "coordinates",
+    [
+        ["-47", "-15"],
+        [-47, False],
+        [-47, None],
+        [-47, float("nan")],
+        [-47, float("inf")],
+        [-47, -15, 0],
+    ],
+)
+def test_geojson_does_not_coerce_invalid_positions(coordinates: list[object]) -> None:
+    with pytest.raises(ValidationError):
+        GeoPoint.model_validate({"coordinates": coordinates})
+
+
+def test_polygon_and_bbox_reject_boolean_coordinates() -> None:
+    with pytest.raises(ValidationError):
+        GeoBoundingBox.model_validate({"coordinates": [-48, False, -47, 1]})
+    with pytest.raises(ValidationError):
+        GeoPolygon.model_validate(
+            {
+                "coordinates": [
+                    [[-48, False], [-47, 0], [-47, 1], [-48, False]],
+                ]
+            }
+        )
+
+
 def test_regional_geometry_accepts_versioned_geojson_in_longitude_latitude_order() -> None:
     geometry = RegionalGeometry(
         centroid=GeoPoint(coordinates=(-47.8825, -15.7942)),

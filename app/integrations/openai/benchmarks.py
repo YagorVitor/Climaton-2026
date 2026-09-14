@@ -11,7 +11,11 @@ import httpx2
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.integrations.openai.responses import ModelUsage
-from app.modules.benchmarks.models import BenchmarkSimilarityInput, BenchmarkSimilarityOutput
+from app.modules.benchmarks.models import (
+    BenchmarkNarrativeOutput,
+    BenchmarkSimilarityInput,
+    BenchmarkSimilarityOutput,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -183,7 +187,7 @@ class OpenAiResponsesBenchmarkSimilarityModel:
                     "type": "json_schema",
                     "name": "climaton_benchmark_similarity",
                     "description": "Similarity classification for reviewed institutional cases.",
-                    "schema": BenchmarkSimilarityOutput.model_json_schema(),
+                    "schema": BenchmarkNarrativeOutput.model_json_schema(),
                     "strict": True,
                 }
             },
@@ -218,7 +222,8 @@ class OpenAiResponsesBenchmarkSimilarityModel:
                 "OpenAI response has no single structured output"
             )
         try:
-            parsed = BenchmarkSimilarityOutput.model_validate_json(texts[0])
+            narrative = BenchmarkNarrativeOutput.model_validate_json(texts[0])
+            parsed = BenchmarkSimilarityOutput.model_validate(narrative.model_dump())
         except ValidationError as exc:
             raise BenchmarkSimilarityModelContractError(
                 "OpenAI structured benchmark similarity is invalid"

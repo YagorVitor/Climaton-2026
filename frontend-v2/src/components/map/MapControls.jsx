@@ -1,4 +1,4 @@
-import { BarChart3, Crosshair, Globe2, LocateFixed } from 'lucide-react'
+import { BarChart3, Crosshair, Globe2, LocateFixed } from '../common/Icons'
 
 export default function MapControls({ onLocate, onTerritory, onBrazil, onPanel, locating, hasTerritory }) {
   return (

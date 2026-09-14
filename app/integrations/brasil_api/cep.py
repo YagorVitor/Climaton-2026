@@ -22,10 +22,12 @@ class CepProviderUnavailableError(CepLookupError):
 
 
 class CepAddress(BaseModel):
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, str_strip_whitespace=True)
 
-    cep: str
-    state: str = Field(min_length=2, max_length=2)
+    cep: str = Field(pattern=r"^\d{8}$")
+    state: str = Field(
+        pattern="^(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)$"
+    )
     city: str = Field(min_length=1, max_length=200)
 
 
@@ -67,12 +69,14 @@ class BrasilApiCepProvider:
                     transport=self._transport,
                     follow_redirects=False,
                 ) as client:
-                    response = await client.get(f"/cep/v2/{cep}")
+                    response = await client.get(f"/api/cep/v2/{cep}")
                 if response.status_code == 404:
                     self._record_success()
                     raise CepNotFoundError("CEP was not found")
                 response.raise_for_status()
                 address = CepAddress.model_validate(response.json())
+                if address.cep != cep:
+                    raise ValueError("CEP provider returned a different postal code")
                 self._record_success()
                 return address
             except CepNotFoundError:

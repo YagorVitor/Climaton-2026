@@ -38,6 +38,11 @@ class FakeBenchmarkSimilarityModel:
                         similar=True,
                         confidence=0.87,
                         explanation="Contexto institucional e ação relatada são semelhantes.",
+                        case_title="Formalização de um fluxo de governança",
+                        case_summary=(
+                            "O relato descreve uma lacuna de governança e a formalização "
+                            "de um fluxo interno para organizar os encaminhamentos."
+                        ),
                     )
                     for candidate in payload.candidates
                 ]
@@ -77,6 +82,7 @@ class InMemoryBenchmarkRepository:
         reviewer_id: str,
         comment: str | None,
         reviewed_at: datetime,
+        public_summary: str | None = None,
     ) -> BenchmarkCaseRecord:
         case = self.cases.get(case_id)
         if case is None or case.status is not BenchmarkStatus.PENDING_REVIEW:
@@ -84,6 +90,7 @@ class InMemoryBenchmarkRepository:
         updated = case.model_copy(
             update={
                 "status": BenchmarkStatus.APPROVED if approved else BenchmarkStatus.REJECTED,
+                **({"public_summary": public_summary} if public_summary is not None else {}),
                 "review_comment": comment,
                 "reviewed_by": reviewer_id,
                 "reviewed_at": reviewed_at,
@@ -93,13 +100,25 @@ class InMemoryBenchmarkRepository:
         self.cases[case_id] = updated
         return updated
 
-    async def list_candidates(self, *, limit: int) -> list[BenchmarkCaseRecord]:
+    async def list_for_review(
+        self, *, status: BenchmarkStatus, limit: int, offset: int
+    ) -> list[BenchmarkCaseRecord]:
+        cases = sorted(
+            (case for case in self.cases.values() if case.status is status),
+            key=lambda case: (case.created_at, case.id),
+        )
+        return cases[offset : offset + limit]
+
+    async def list_candidates(
+        self, *, limit: int, exclude_manager_id: str | None = None
+    ) -> list[BenchmarkCaseRecord]:
         return [
             item
             for item in self.cases.values()
             if item.status is BenchmarkStatus.APPROVED
             and item.publication_authorized
             and item.contact_authorized
+            and item.manager_id != exclude_manager_id
         ][:limit]
 
     async def list_approved(self, *, limit: int) -> list[BenchmarkCaseRecord]:

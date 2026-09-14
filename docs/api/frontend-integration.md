@@ -17,7 +17,8 @@ Não trate uma rota interna ou planejada como disponível. A fonte executável c
 | Domínio | Backend atual | Integração do frontend |
 | --- | --- | --- |
 | Liveness e readiness | 2 rotas implementadas | Disponível |
-| Cadastro e sessão | 4 rotas implementadas | Disponível |
+| Cadastro e sessão | 5 rotas implementadas | Inclui consulta do perfil atual por `GET /auth/me` |
+| Assistente regional | 2 rotas implementadas | Leitura de agregados públicos da região; independe de ranking |
 | Perfil do gestor | 1 rota implementada | Disponível |
 | Contexto geoespacial | 1 rota implementada | Disponível com escopo autenticado; malha pode estar pendente |
 | Top 3, ranking e detalhe | 3 rotas implementadas | Disponível quando houver diagnóstico `READY` |
@@ -31,7 +32,7 @@ Não trate uma rota interna ou planejada como disponível. A fonte executável c
 | Benchmarking revisado | 4 rotas implementadas | Ponto público sem contato; modal autenticado |
 | Visão pública/cidadão | 2 rotas públicas de leitura | Regiões com ranking `READY` e geometria aprovada; benchmarks revisados |
 
-Total validado no OpenAPI: **25 operações HTTP implementadas**.
+Total validado no OpenAPI: **28 operações HTTP implementadas**.
 
 ## Convenções globais
 
@@ -366,6 +367,19 @@ Erros:
 - `503 CEP_SERVICE_UNAVAILABLE` ou `SERVICE_UNAVAILABLE`.
 
 ## Problemas e ranking
+
+Na composição atual, `GET /manager/problems/top` prepara automaticamente a seleção inicial
+`governance-gap-v1` quando não existe diagnóstico completo. Usa a base pública vigente, com
+confirmação territorial, e retorna o top 3 persistido. A versão inicial ordena lacunas de maturidade:
+sem progresso antes de inicial, com desempate pela ordem da fonte. Não estima os quatro critérios:
+suas notas são nulas, a cobertura é zero e a confiança não é informada. Os valores internos 100/50
+codificam as duas classes de maturidade; exiba a maturidade observada e a explicação da regra.
+Não apresente essa seleção como análise de impacto, urgência ou viabilidade. A versão inicial
+permite seleção e questionário, mas não é publicada automaticamente em `/public/problems`.
+
+Os prompts do questionário e plano agora são adaptativos ao problema escolhido. Os snapshots
+incluem `source_region_name` e `source_region_type` para respeitar o recorte real da avaliação.
+Consulte a ADR 0005 para as regras e a relação com o diagnóstico multicritério existente.
 
 Todas as rotas desta seção exigem `MANAGER` autenticado e jurisdição confirmada. O backend busca a
 execução mais recente correspondente exatamente à cidade, UF e setor atuais do gestor.
@@ -1264,12 +1278,30 @@ existe.
 
 ## Diagnóstico e OpenAI
 
+### Assistente de leitura regional — implementado em 13/09/2026
+
+`GET /api/v1/manager/assistant/context` exige gestor autenticado e jurisdição confirmada.
+Retorna disponibilidade, cidade/UF, setor do gestor e os agregados públicos da importação mais
+recente. `scope` distingue `MUNICIPAL`, `STATE`, `DISTRICT` e `UNAVAILABLE`. O recorte estadual é
+um fallback explícito quando não há avaliação municipal. O setor não altera as contagens da base.
+
+`POST /api/v1/manager/assistant/questions` aceita `{"question":"Como interpretar esta avaliação?"}`
+(5–1500 caracteres). Retorna `answer`, `sources`, `ai_run_id`, `scope` e `cached`.
+O serviço interpreta contagens de maturidade; não cria ranking, plano, caso publicado ou evidência.
+Cada inferência registra modelo, versões, fontes, hash, tokens, latência e saída em `ai_runs`.
+Perguntas iguais do mesmo usuário e contexto reutilizam a execução concluída. Há limite de vinte
+novas consultas por hora e duas tentativas por entrada. Erros específicos: `ASSISTANT_BUSY` (409),
+`ASSISTANT_INVALID_QUESTION` (422), `ASSISTANT_RATE_LIMITED` (429), `ASSISTANT_UNAVAILABLE` (503).
+
+`GET /api/v1/auth/me` retorna o perfil atual da sessão. Use após restaurar o token para não
+reapresentar jurisdição, setor ou papel antigos armazenados no navegador.
+
 ### Serviço de diagnóstico contextual
 
 **Status:** interna, sem rota HTTP.
 
 O backend possui adaptador server-side da OpenAI Responses API, schemas estruturados, guardrails e
-persistência `ai_runs`. Hoje não há endpoint para iniciar uma inferência, consultar `ai_run` ou
+persistência `ai_runs`. Hoje não há endpoint para iniciar uma inferência de ranking, consultar `ai_run` ou
 acompanhar job. `GET /manager/problems/top` apenas retorna a execução persistida atual ou um estado
 de pendência; não dispara a OpenAI nesta versão.
 
@@ -1308,6 +1340,9 @@ O inventário implementado deve permanecer exatamente igual ao conjunto de opera
 ```text
 GET   /api/v1/health
 GET   /api/v1/ready
+GET   /api/v1/auth/me
+GET   /api/v1/manager/assistant/context
+POST  /api/v1/manager/assistant/questions
 POST  /api/v1/auth/register
 POST  /api/v1/auth/login
 POST  /api/v1/auth/refresh
@@ -1328,6 +1363,8 @@ POST  /api/v1/manager/action-plans/{action_plan_id}/resolution
 GET   /api/v1/manager/action-plans/{action_plan_id}/resolution
 POST  /api/v1/manager/resolutions/{resolution_id}/benchmark
 POST  /api/v1/review/benchmark-cases/{case_id}/decision
+GET   /api/v1/review/benchmark-cases
+GET   /api/v1/review/benchmark-cases/{case_id}
 GET   /api/v1/manager/problems/{problem_id}/benchmarks
 GET   /api/v1/public/problems
 GET   /api/v1/public/benchmarks

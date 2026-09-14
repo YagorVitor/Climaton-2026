@@ -56,6 +56,7 @@ class BenchmarkCaseRecord(StrictModel):
 
 
 class BenchmarkTargetProblem(StrictModel):
+    is_demonstration: bool = False
     problem_id: str
     axis_name: str
     component_identifier: str
@@ -65,6 +66,7 @@ class BenchmarkTargetProblem(StrictModel):
 
 
 class BenchmarkSimilarityCandidate(StrictModel):
+    is_demonstration: bool = False
     benchmark_case_id: str
     axis_name: str
     component_identifier: str
@@ -86,17 +88,33 @@ class BenchmarkSimilarityMatch(StrictModel):
     similar: bool
     confidence: float = Field(ge=0, le=1)
     explanation: str = Field(min_length=1, max_length=1_000)
+    case_title: str | None = Field(default=None, min_length=1, max_length=140)
+    case_summary: str | None = Field(default=None, min_length=1, max_length=900)
 
 
 class BenchmarkSimilarityOutput(StrictModel):
     matches: list[BenchmarkSimilarityMatch] = Field(min_length=1, max_length=50)
 
 
+class BenchmarkNarrativeMatch(BenchmarkSimilarityMatch):
+    """V2 generation requires concrete text; persisted V1 records remain readable."""
+
+    case_title: str = Field(min_length=1, max_length=140)
+    case_summary: str = Field(min_length=1, max_length=900)
+
+
+class BenchmarkNarrativeOutput(StrictModel):
+    matches: list[BenchmarkNarrativeMatch] = Field(min_length=1, max_length=50)
+
+
 class SimilarBenchmarkCase(StrictModel):
     case: BenchmarkCaseRecord
     confidence: float = Field(ge=0, le=1)
     explanation: str = Field(min_length=1, max_length=1_000)
+    case_title: str | None = Field(default=None, min_length=1, max_length=140)
+    case_summary: str | None = Field(default=None, min_length=1, max_length=900)
     ai_run_id: str
+    position: GeoPoint | None = None
 
 
 class PublicBenchmarkMapPoint(StrictModel):

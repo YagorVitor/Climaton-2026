@@ -1,9 +1,6 @@
-import {
-  ArrowLeft, ArrowRight, Bot, Check, CheckCircle2, ChevronRight, Circle,
-  ClipboardCheck, FileCheck2, LoaderCircle, MessageCircle, Send, ShieldCheck,
-  Sparkles, XCircle,
-} from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
+import { ArrowLeft, ArrowRight, Bot, Check, CheckCircle2, ChevronRight, Circle, ClipboardCheck, FileCheck2, LoaderCircle, MessageCircle, Send, ShieldCheck, Sparkles, XCircle } from './common/Icons'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, idempotencyKey, readableError } from '../api'
 import { problemTitle } from '../format'
 import Modal from './common/Modal'
@@ -39,10 +36,12 @@ function phaseFromPlan(plan) {
   return 'generating'
 }
 
-function ChatPanel({ planId, messages, setMessages }) {
+function ChatPanel({ planId, messages, setMessages, question }) {
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const bottom = useRef(null)
+  useEffect(() => { bottom.current?.scrollIntoView({ block: 'nearest' }) }, [messages, busy])
   const send = async () => {
     const message = draft.trim()
     if (!message || !planId || busy) return
@@ -56,13 +55,16 @@ function ChatPanel({ planId, messages, setMessages }) {
   }
   return (
     <aside className="workflow-chat">
-      <header><span><Bot size={18} /> Assistente do plano</span><small>Escopo limitado a este caso</small></header>
+      <header><span><Bot size={18} /> Assistente deste caso</span><small>{question ? 'Ao seu lado durante as perguntas' : 'Tire dúvidas sobre o plano e as próximas etapas'}</small></header>
       <div className="chat-messages">
         {!messages.length && <div className="chat-welcome"><Sparkles size={17} /><p>Tire dúvidas sobre o problema, as perguntas ou o plano sugerido.</p></div>}
-        {messages.map((message) => <div key={message.id} className={`chat-bubble chat-bubble--${String(message.role).toLowerCase()}`}>{message.content}</div>)}
+        {messages.map((message) => <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} key={message.id} className={`chat-bubble chat-bubble--${String(message.role).toLowerCase()}`}>{message.content}</motion.div>)}
         {error && <p className="chat-error">{error}</p>}
+        {busy && <p role="status">Preparando resposta…</p>}
+        <span ref={bottom} />
       </div>
-      <div className="chat-compose"><input value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') send() }} placeholder="Digite uma dúvida…" maxLength={2000} /><button onClick={send} disabled={!draft.trim() || busy}>{busy ? <LoaderCircle className="spin" size={16} /> : <Send size={16} />}</button></div>
+      {question && <button className="chat-question-help" onClick={() => setDraft(`Pode explicar esta pergunta e como escolher uma alternativa? ${question.text}`)} disabled={busy}>Entender a pergunta atual</button>}
+      <div className="chat-compose"><input aria-label="Mensagem para o assistente" value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') send() }} placeholder="Digite uma dúvida…" maxLength={2000} /><button aria-label="Enviar mensagem" onClick={send} disabled={!draft.trim() || busy}>{busy ? <LoaderCircle className="spin" size={16} /> : <Send size={16} />}</button></div>
     </aside>
   )
 }
@@ -88,6 +90,7 @@ function PlanContent({ plan, review = false, busy, onDecision, onComplete }) {
 }
 
 export default function Workflow({ problem, runId, open, onClose }) {
+  const [attempt, setAttempt] = useState(0)
   const [phase, setPhase] = useState('starting')
   const [questionnaire, setQuestionnaire] = useState(null)
   const [questionIndex, setQuestionIndex] = useState(0)
@@ -113,7 +116,7 @@ export default function Workflow({ problem, runId, open, onClose }) {
   useEffect(() => {
     if (!open || !problem || !runId) return undefined
     let active = true
-    setPhase('starting'); setError('')
+    setPhase('starting'); setError(''); setQuestionIndex(0)
     beginWorkflow(runId, problem.id)
       .then(async (response) => {
         if (!active) return
@@ -126,7 +129,7 @@ export default function Workflow({ problem, runId, open, onClose }) {
       })
       .catch((requestError) => { if (active) { setError(readableError(requestError, requestError.message)); setPhase('failed') } })
     return () => { active = false }
-  }, [hydratePlan, open, problem, runId])
+  }, [attempt, hydratePlan, open, problem, runId])
 
   useEffect(() => {
     if (!open || phase !== 'generating' || !questionnaire?.action_plan_id) return undefined
@@ -205,19 +208,19 @@ export default function Workflow({ problem, runId, open, onClose }) {
 
   const submitBenchmark = async (event) => {
     event.preventDefault(); setBusy(true); setError('')
-    try { setBenchmarkStatus((await api.submitBenchmark(resolution.id, benchmark)).status) }
+    try { setBenchmarkStatus((await api.submitBenchmark(resolution.id, { ...benchmark, institutional_contact_label: benchmark.institutional_contact_label.trim(), institutional_contact_email: benchmark.institutional_contact_email.trim() })).status) }
     catch (requestError) { setError(readableError(requestError)) }
     finally { setBusy(false) }
   }
 
   const content = useMemo(() => {
-    if (phase === 'starting') return <div className="workflow-loading"><LoaderCircle className="spin" size={25} /><h3>Preparando contexto auditável</h3><p>Registrando sua escolha e carregando o questionário persistido.</p></div>
-    if (phase === 'failed') return <div className="workflow-loading workflow-loading--error"><XCircle size={25} /><h3>Não foi possível avançar</h3><p>{error}</p></div>
+    if (phase === 'starting') return <div className="workflow-loading"><LoaderCircle className="spin" size={25} /><h3>A IA está preparando suas perguntas</h3><p>Ela analisa o problema escolhido e identifica o que precisa saber para elaborar um plano adequado.</p></div>
+    if (phase === 'failed') return <div className="workflow-loading workflow-loading--error"><XCircle size={25} /><h3>Não foi possível avançar</h3><p>{error}</p><button className="button button--secondary" onClick={() => setAttempt((current) => current + 1)}>Tentar novamente</button></div>
     if (phase === 'questions' && question) return (
       <div className="question-view">
-        <div className="question-progress"><span>Pergunta {questionIndex + 1} de 5</span><strong>{answeredCount * 20}%</strong><div><i style={{ width: `${answeredCount * 20}%` }} /></div></div>
+        <div className="question-progress"><span>Pergunta {questionIndex + 1} de 5</span><strong>{answeredCount * 20}%</strong><div><motion.i initial={false} animate={{ width: `${answeredCount * 20}%` }} /></div></div>
         <span className="question-icon"><MessageCircle size={18} /></span><h3>{question.text}</h3>
-        <div className="options">{question.options.map((option) => { const selected = answers[question.id] === option.id; return <button className={selected ? 'option option--selected' : 'option'} key={option.id} onClick={() => setAnswers((current) => ({ ...current, [question.id]: option.id }))}><span>{selected && <Check size={15} />}</span>{option.label}</button> })}</div>
+        <div className="options">{question.options.map((option) => { const selected = answers[question.id] === option.id; return <motion.button whileHover={{ x: 3 }} whileTap={{ scale: 0.99 }} className={selected ? 'option option--selected' : 'option'} key={option.id} onClick={() => setAnswers((current) => ({ ...current, [question.id]: option.id }))}><span>{selected && <Check size={15} />}</span>{option.label}</motion.button> })}</div>
         <div className="question-actions"><button className="text-button" disabled={questionIndex === 0 || busy} onClick={() => setQuestionIndex((current) => current - 1)}><ArrowLeft size={16} /> Voltar</button><button className="button button--primary" disabled={!answers[question.id] || busy} onClick={continueQuestionnaire}>{busy ? <LoaderCircle className="spin" size={17} /> : <>{questionIndex === 4 ? 'Gerar plano' : 'Continuar'} <ArrowRight size={17} /></>}</button></div>
       </div>
     )
@@ -230,7 +233,7 @@ export default function Workflow({ problem, runId, open, onClose }) {
     )
     if (phase === 'reporting') return <div className="workflow-loading"><LoaderCircle className="spin" size={25} /><h3>Consolidando relatório privado</h3><p>O chatbot foi encerrado. O relatório está sendo gerado com o histórico autorizado.</p></div>
     if (phase === 'report' && resolution?.report) return (
-      <div className="report-view"><div className="report-success"><CheckCircle2 size={23} /><div><span>Relatório consolidado</span><strong>{resolution.report.title}</strong></div></div><p className="report-disclaimer">{resolution.report_disclaimer}</p><section><h4>Resumo executivo</h4><p>{resolution.report.executive_summary}</p></section><section><h4>Contexto do problema</h4><p>{resolution.report.problem_context}</p></section><div className="report-columns"><section><h4>Ações reportadas</h4><ul>{resolution.report.actions_reported.map((item) => <li key={item}>{item}</li>)}</ul></section><section><h4>Verificações pendentes</h4><ul>{resolution.report.pending_verifications.map((item) => <li key={item}>{item}</li>)}</ul></section></div><form className="benchmark-form" onSubmit={submitBenchmark}><h4>Transformar em caso de benchmark</h4><p>Somente após revisão. O contato deve ser institucional e explicitamente autorizado.</p><label className="check-field"><input type="checkbox" checked={benchmark.publication_authorized} onChange={(event) => setBenchmark({ ...benchmark, publication_authorized: event.target.checked })} /> Autorizo a submissão do resumo para revisão</label><label className="check-field"><input type="checkbox" checked={benchmark.contact_authorized} onChange={(event) => setBenchmark({ ...benchmark, contact_authorized: event.target.checked })} /> Autorizo o contato institucional</label><div className="benchmark-inputs"><label><span>Órgão/contato institucional</span><input value={benchmark.institutional_contact_label} onChange={(event) => setBenchmark({ ...benchmark, institutional_contact_label: event.target.value })} required /></label><label><span>E-mail institucional</span><input type="email" value={benchmark.institutional_contact_email} onChange={(event) => setBenchmark({ ...benchmark, institutional_contact_email: event.target.value })} required /></label></div>{benchmarkStatus ? <div className="notice notice--success">Caso enviado com status {benchmarkStatus}.</div> : <button className="button button--secondary" disabled={busy || !benchmark.publication_authorized || !benchmark.contact_authorized}>Enviar para revisão</button>}</form></div>
+      <div className="report-view"><div className="report-success"><CheckCircle2 size={23} /><div><span>Relatório consolidado</span><strong>{resolution.report.title}</strong></div></div><p className="report-disclaimer">{resolution.report_disclaimer}</p><section><h4>Resumo executivo</h4><p>{resolution.report.executive_summary}</p></section><section><h4>Contexto do problema</h4><p>{resolution.report.problem_context}</p></section><div className="report-columns"><section><h4>Ações reportadas</h4><ul>{resolution.report.actions_reported.map((item) => <li key={item}>{item}</li>)}</ul></section><section><h4>Verificações pendentes</h4><ul>{resolution.report.pending_verifications.map((item) => <li key={item}>{item}</li>)}</ul></section></div><form className="benchmark-form" onSubmit={submitBenchmark}><h4>Transformar em caso de benchmark</h4><p>Somente após revisão. O contato deve ser institucional e explicitamente autorizado.</p><label className="check-field"><input type="checkbox" checked={benchmark.publication_authorized} onChange={(event) => setBenchmark({ ...benchmark, publication_authorized: event.target.checked })} /> Autorizo a submissão do resumo para revisão</label><label className="check-field"><input type="checkbox" checked={benchmark.contact_authorized} onChange={(event) => setBenchmark({ ...benchmark, contact_authorized: event.target.checked })} /> Autorizo o contato institucional</label><div className="benchmark-inputs"><label><span>Órgão/contato institucional</span><input minLength={2} maxLength={300} value={benchmark.institutional_contact_label} onChange={(event) => setBenchmark({ ...benchmark, institutional_contact_label: event.target.value })} required /></label><label><span>E-mail institucional</span><input type="email" value={benchmark.institutional_contact_email} onChange={(event) => setBenchmark({ ...benchmark, institutional_contact_email: event.target.value })} required /></label></div>{benchmarkStatus ? <div className="notice notice--success">Caso enviado para revisão. A publicação depende de aprovação administrativa.</div> : <button className="button button--secondary" disabled={busy || !benchmark.publication_authorized || !benchmark.contact_authorized}>Enviar para revisão</button>}</form></div>
     )
     return null
   }, [answeredCount, answers, benchmark, benchmarkStatus, busy, completion, error, phase, plan, question, questionIndex, resolution])
@@ -239,8 +242,8 @@ export default function Workflow({ problem, runId, open, onClose }) {
   return (
     <Modal open={open} onClose={onClose} title="Rota de resolução assistida" wide>
       <div className={`workflow-shell ${CHAT_PHASES.has(phase) && planId ? 'workflow-shell--chat' : ''}`}>
-        <section className="workflow-main"><div className="workflow-context"><span>{problem.jurisdiction.city}/{problem.jurisdiction.state} · {problem.axis_name}</span><strong>{problemTitle(problem)}</strong></div>{error && phase !== 'failed' && <div className="notice notice--error">{error}</div>}{content}</section>
-        {CHAT_PHASES.has(phase) && planId && <ChatPanel planId={planId} messages={messages} setMessages={setMessages} />}
+        <section className="workflow-main"><div className="workflow-context"><span>{problem.jurisdiction.city}/{problem.jurisdiction.state} · {problem.axis_name}</span><strong>{problemTitle(problem)}</strong></div>{error && phase !== 'failed' && <div className="notice notice--error">{error}</div>}<AnimatePresence mode="wait" initial={false}><motion.div key={phase === 'questions' ? `question-${questionIndex}` : phase} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }}>{content}</motion.div></AnimatePresence></section>
+        {CHAT_PHASES.has(phase) && planId && <ChatPanel planId={planId} messages={messages} setMessages={setMessages} question={phase === 'questions' ? question : null} />}
       </div>
     </Modal>
   )

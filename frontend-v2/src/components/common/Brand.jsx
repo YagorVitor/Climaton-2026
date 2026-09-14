@@ -1,4 +1,4 @@
-import { Leaf } from 'lucide-react'
+import { Leaf } from './Icons'
 
 export default function Brand({ inverse = false }) {
   return (

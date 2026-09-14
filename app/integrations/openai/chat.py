@@ -83,6 +83,7 @@ class OpenAiResponsesChatModel:
         instructions: str,
         prompt_version: str,
         schema_version: str,
+        purpose: str = "chat_response",
         transport: httpx2.AsyncBaseTransport | None = None,
         sleep: Callable[[float], Awaitable[None]] | None = None,
     ) -> None:
@@ -98,6 +99,7 @@ class OpenAiResponsesChatModel:
         self._instructions = instructions
         self._prompt_version = prompt_version
         self._schema_version = schema_version
+        self._purpose = purpose
         self._transport = transport
         self._sleep = sleep or asyncio.sleep
         self._consecutive_failures = 0
@@ -105,7 +107,7 @@ class OpenAiResponsesChatModel:
 
     async def respond(
         self,
-        payload: ChatModelInput,
+        payload: BaseModel,
         *,
         ai_run_id: str,
         safety_identifier: str,
@@ -172,7 +174,7 @@ class OpenAiResponsesChatModel:
 
     def _request_body(
         self,
-        payload: ChatModelInput,
+        payload: BaseModel,
         *,
         ai_run_id: str,
         safety_identifier: str,
@@ -211,7 +213,7 @@ class OpenAiResponsesChatModel:
             "safety_identifier": safety_identifier,
             "metadata": {
                 "ai_run_id": ai_run_id,
-                "purpose": "chat_response",
+                "purpose": self._purpose,
                 "prompt_version": self._prompt_version,
                 "schema_version": self._schema_version,
             },

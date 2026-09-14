@@ -38,6 +38,9 @@ async def test_openapi_exposes_foundation_under_v1(client: AsyncClient) -> None:
     assert response.status_code == 200
     assert set(response.json()["paths"]) == {
         "/api/v1/auth/login",
+        "/api/v1/auth/me",
+        "/api/v1/manager/assistant/context",
+        "/api/v1/manager/assistant/questions",
         "/api/v1/auth/logout",
         "/api/v1/auth/refresh",
         "/api/v1/auth/register",
@@ -61,6 +64,8 @@ async def test_openapi_exposes_foundation_under_v1(client: AsyncClient) -> None:
         "/api/v1/public/problems",
         "/api/v1/ready",
         "/api/v1/review/benchmark-cases/{case_id}/decision",
+        "/api/v1/review/benchmark-cases",
+        "/api/v1/review/benchmark-cases/{case_id}",
     }
 
 

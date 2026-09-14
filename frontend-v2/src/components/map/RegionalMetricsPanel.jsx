@@ -1,4 +1,4 @@
-import { Database, ShieldCheck } from 'lucide-react'
+import { Database, ShieldCheck } from '../common/Icons'
 
 export default function RegionalMetricsPanel({ context }) {
   if (!context?.metrics) return null

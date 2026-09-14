@@ -1,6 +1,7 @@
 import mapboxgl from 'mapbox-gl'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { MAPBOX_CONFIG, mapboxRasterStyle } from '../config/mapbox'
+import { isMapBounds, isWorldCoordinate } from '../utils/coordinates'
 
 export function useMapbox(containerRef) {
   const mapRef = useRef(null)
@@ -12,7 +13,7 @@ export function useMapbox(containerRef) {
     const container = containerRef.current
     if (!container || mapRef.current) return undefined
     if (!MAPBOX_CONFIG.accessToken) {
-      setError('Configure VITE_MAPBOX_ACCESS_TOKEN para carregar o mapa.')
+      setError('O mapa está indisponível neste ambiente. Acesse o painel para consultar os dados.')
       return undefined
     }
     mapboxgl.accessToken = MAPBOX_CONFIG.accessToken
@@ -40,7 +41,7 @@ export function useMapbox(containerRef) {
       if (disposed) return
       const message = String(event?.error?.message || '')
       if (/token|401|403/i.test(message)) {
-        setError('O token público do mapa foi recusado. Revise as URLs permitidas no Mapbox.')
+        setError('O provedor do mapa recusou o acesso. Consulte os dados pelo painel.')
       }
     }
     const handleContextLost = (event) => {
@@ -100,6 +101,7 @@ export function useMapbox(containerRef) {
   }, [containerRef, generation])
 
   const flyTo = useCallback((coordinates, zoom = 11) => {
+    if (!isWorldCoordinate(coordinates) || !Number.isFinite(zoom)) return
     mapRef.current?.flyTo({
       center: coordinates,
       zoom,
@@ -111,9 +113,8 @@ export function useMapbox(containerRef) {
   }, [])
 
   const fitBounds = useCallback((coordinates) => {
-    if (!Array.isArray(coordinates) || coordinates.length !== 4) return
-    const [west, south, east, north] = coordinates.map(Number)
-    if (![west, south, east, north].every(Number.isFinite)) return
+    if (!isMapBounds(coordinates)) return
+    const [west, south, east, north] = coordinates
     mapRef.current?.fitBounds([[west, south], [east, north]], {
       padding: 72,
       pitch: 36,

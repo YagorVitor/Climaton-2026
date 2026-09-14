@@ -41,7 +41,13 @@ from app.modules.benchmarks.models import (
     SimilarBenchmarkCase,
 )
 from app.modules.benchmarks.repository import BenchmarkRepository
-from app.modules.benchmarks.schemas import BenchmarkSubmissionRequest
+from app.modules.benchmarks.schemas import (
+    BenchmarkReviewDetail,
+    BenchmarkReviewItem,
+    BenchmarkReviewListResponse,
+    BenchmarkSubmissionRequest,
+)
+from app.modules.problems.models import GeoPoint
 from app.modules.problems.repository import ProblemRepository
 from app.modules.problems.service import ProblemService
 from app.modules.questionnaires.repository import QuestionnaireRepository
@@ -113,6 +119,7 @@ class BenchmarkService:
                 sector=context.sector,
                 jurisdiction_city=context.jurisdiction_city,
                 jurisdiction_state=context.jurisdiction_state,
+                public_summary=resolution.report.title,
                 institutional_contact_label=request.institutional_contact_label.strip(),
                 institutional_contact_email=request.institutional_contact_email,
                 publication_authorized=request.publication_authorized,
@@ -130,15 +137,73 @@ class BenchmarkService:
         *,
         decision: BenchmarkReviewDecision,
         comment: str | None,
+        public_summary: str | None = None,
     ) -> BenchmarkCaseRecord:
-        await self._repository.ensure_ready()
+        await self._ensure_ready()
+        case = await self._repository.get(case_id)
+        if case is None:
+            raise BenchmarkNotFoundError
+        if case.status is not BenchmarkStatus.PENDING_REVIEW:
+            raise BenchmarkConflictError
+        if decision is BenchmarkReviewDecision.APPROVE:
+            resolution = await self._resolution_repository.get(case.resolution_id)
+            if (
+                not case.publication_authorized
+                or not case.contact_authorized
+                or resolution is None
+                or resolution.report_status is not ResolutionReportStatus.READY
+            ):
+                raise BenchmarkInvalidStateError
         return await self._repository.review(
             case_id,
             approved=decision is BenchmarkReviewDecision.APPROVE,
             reviewer_id=admin.id,
             comment=comment,
             reviewed_at=self._clock(),
+            public_summary=public_summary if decision is BenchmarkReviewDecision.APPROVE else None,
         )
+
+    async def list_for_review(
+        self, *, status: BenchmarkStatus, limit: int, offset: int
+    ) -> BenchmarkReviewListResponse:
+        await self._repository.ensure_ready()
+        cases = await self._repository.list_for_review(
+            status=status, limit=limit + 1, offset=offset
+        )
+        return BenchmarkReviewListResponse(
+            items=[BenchmarkReviewItem.from_record(case) for case in cases[:limit]],
+            next_offset=offset + limit if len(cases) > limit else None,
+        )
+
+    async def review_detail(self, case_id: str) -> BenchmarkReviewDetail:
+        await self._ensure_ready()
+        case = await self._repository.get(case_id)
+        if case is None:
+            raise BenchmarkNotFoundError
+        resolution = await self._resolution_repository.get(case.resolution_id)
+        report = resolution.report if resolution else None
+        return BenchmarkReviewDetail(
+            **case.model_dump(include=set(BenchmarkReviewItem.model_fields)),
+            position=await self._position(case),
+            statement=resolution.statement if resolution else None,
+            report_title=report.title if report else None,
+            problem_context=report.problem_context if report else None,
+            actions_reported=report.actions_reported if report else [],
+            outcomes_reported=report.outcomes_reported if report else [],
+            pending_verifications=report.pending_verifications if report else [],
+            source_ids=report.source_ids if report else [],
+            report_ready=report is not None,
+        )
+
+    async def _position(self, case: BenchmarkCaseRecord) -> GeoPoint | None:
+        problem = await self._problem_repository.get_problem(case.problem_id)
+        geometry = problem.jurisdiction.regional_geometry if problem is not None else None
+        if geometry is None and problem is not None:
+            geometry = await self._problem_repository.get_regional_geometry(
+                entity_id=problem.jurisdiction.entity_id,
+                mapping_version=problem.jurisdiction.mapping_version,
+            )
+        return geometry.centroid if geometry is not None else None
 
     async def similar_for_manager(
         self, user: UserRecord, problem_id: str, *, limit: int
@@ -150,7 +215,9 @@ class BenchmarkService:
             raise BenchmarkNotFoundError
         eligible = [
             case
-            for case in await self._repository.list_candidates(limit=self._candidate_limit)
+            for case in await self._repository.list_candidates(
+                limit=self._candidate_limit, exclude_manager_id=user.id
+            )
             if case.manager_id != user.id
         ]
         candidates: list[BenchmarkSimilarityCandidate] = []
@@ -167,6 +234,7 @@ class BenchmarkService:
             report = resolution.report
             candidates.append(
                 BenchmarkSimilarityCandidate(
+                    is_demonstration=resolution.model == "demo-editorial",
                     benchmark_case_id=case.id,
                     axis_name=case.axis_name,
                     component_identifier=case.component_identifier,
@@ -184,6 +252,7 @@ class BenchmarkService:
             return []
         payload = BenchmarkSimilarityInput(
             target=BenchmarkTargetProblem(
+                is_demonstration=problem.source.source_type == "demo_fixture",
                 problem_id=problem.id,
                 axis_name=problem.axis_name,
                 component_identifier=problem.component_identifier,
@@ -240,7 +309,10 @@ class BenchmarkService:
                 case=cases_by_id[match.benchmark_case_id],
                 confidence=match.confidence,
                 explanation=match.explanation,
+                case_title=match.case_title,
+                case_summary=match.case_summary,
                 ai_run_id=run.id,
+                position=await self._position(cases_by_id[match.benchmark_case_id]),
             )
             for match in output.matches
             if match.similar
@@ -295,11 +367,14 @@ class BenchmarkService:
         if len(received) != len(set(received)) or set(received) != expected:
             raise BenchmarkSimilarityModelContractError("Candidate identifiers do not match")
         for match in output.matches:
-            if (
-                contains_obvious_pii(match.explanation)
-                or contains_url(match.explanation)
-                or contains_high_risk_instruction(match.explanation)
-            ):
-                raise BenchmarkSimilarityModelContractError(
-                    "Similarity explanation violates privacy guardrails"
-                )
+            if not match.case_title or not match.case_summary:
+                raise BenchmarkSimilarityModelContractError("Concrete case narrative is required")
+            for text in (match.case_title, match.case_summary, match.explanation):
+                if (
+                    contains_obvious_pii(text)
+                    or contains_url(text)
+                    or contains_high_risk_instruction(text)
+                ):
+                    raise BenchmarkSimilarityModelContractError(
+                        "Benchmark narrative violates privacy guardrails"
+                    )

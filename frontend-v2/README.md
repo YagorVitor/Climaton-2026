@@ -3,6 +3,19 @@
 Aplicação React 18 + Vite, Tailwind CSS e Mapbox GL JS construída sobre os contratos reais do
 backend. Não contém ranking, questionário, plano ou resposta de IA simulados.
 
+## Navegação e IA
+
+A entrada padrão é o login. `#/cadastro` cria uma conta e inicia a sessão; confirme ou corrija
+o CEP institucional antes de continuar. O menu autenticado contém `#/assistente`, `#/prioridades`,
+`#/mapa` e `#/conta`. `#/dados` é uma consulta pública, acessível sem login, que preserva a sessão
+de quem já entrou. Sair limpa a área privada imediatamente; restaurar consulta o perfil atual.
+
+O assistente interpreta agregados públicos reais da região, mesmo sem ranking READY, por meio de
+`/manager/assistant/context` e `/manager/assistant/questions`. A chave OpenAI fica no backend.
+Se não houver avaliação municipal, a interface identifica o recorte estadual ou distrital utilizado.
+Os planos continuam exigindo prioridade validada e o questionário 5 × 3. Perguntar ao assistente
+não cria nem aprova um ranking ou plano.
+
 ## Executar
 
 Com MongoDB e FastAPI já iniciados:
@@ -17,6 +30,8 @@ npm run dev
 
 Configure um token público Mapbox `pk.*` em `VITE_MAPBOX_ACCESS_TOKEN`, restringindo-o aos
 domínios autorizados. Nenhum token é embutido no bundle ou mantido como fallback no código.
+O alias `VITE_MAPBOX_TOKEN` também é aceito; `VITE_MAPBOX_ACCESS_TOKEN` tem precedência.
+Use Node.js 22 ou superior para executar a suíte atual de testes.
 
 Acesse `http://127.0.0.1:5174`. A API permanece em `http://127.0.0.1:8000` e é acessada pelo
 proxy local do Vite.
@@ -34,6 +49,21 @@ npm test
 npm run build
 npm run preview
 ```
+
+### Verificação para apresentação
+
+A visão cidadã carrega os dados públicos independentemente da restauração da sessão e oferece
+nova tentativa em caso de indisponibilidade. O painel inclui a cobertura do CSV mesmo sem ranking
+aprovado. A busca por região aceita nomes sem acentos; estado e município são identificados
+separadamente. Benchmarks possuem uma camada própria e os casos sem posição continuam no painel.
+
+Em uma instalação nova, importar o CSV e sincronizar as malhas não cria um ranking `READY` nem
+casos de benchmark aprovados. O diagnóstico ainda depende da definição de metodologia, fontes e
+região; a inferência de diagnóstico não é disparada automaticamente pelo login. Não apresente
+fixtures sintéticas de teste como casos institucionais reais.
+
+O mapa usa um bundle separado, carregado sob demanda, e depende da disponibilidade do Mapbox.
+A visão de painel permanece acessível quando o mapa não pode ser carregado.
 
 ## Estrutura
 
@@ -70,7 +100,7 @@ essa visão pública diretamente. Benchmarks só recebem marcador quando o backe
 centroide regional versionado em `position`; caso contrário permanecem na listagem, sem posição
 simulada.
 
-A aplicação abre diretamente no mapa público. O botão **Área do gestor** leva ao login simples de
-e-mail e senha; cadastro e confirmação territorial continuam separados porque são operações de
-identidade auditáveis. A camada verde-petróleo representa maturidade/cobertura observada no CSV,
+A aplicação abre no login de e-mail e senha. **Consultar dados públicos** abre as avaliações e o
+mapa sem exigir uma conta. Cadastro e confirmação territorial continuam identificados como etapas
+do primeiro acesso. A camada verde-petróleo representa maturidade/cobertura observada no CSV,
 enquanto vermelho/amarelo/verde continuam reservados ao ranking determinístico `READY`.

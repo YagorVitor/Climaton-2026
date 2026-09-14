@@ -3,7 +3,7 @@
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -44,6 +44,8 @@ class CriterionAuthor(StrEnum):
     HUMAN = "human"
 
 
+Coordinate = Annotated[float, Field(strict=True, allow_inf_nan=False)]
+
 BRAZIL_LONGITUDE_RANGE = (-79.8, -28.5)
 BRAZIL_LATITUDE_RANGE = (-35.8, 8.5)
 
@@ -62,7 +64,7 @@ class GeoPoint(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     type: Literal["Point"] = "Point"
-    coordinates: tuple[float, float]
+    coordinates: tuple[Coordinate, Coordinate]
 
     @model_validator(mode="after")
     def position_must_be_in_brazil(self) -> "GeoPoint":
@@ -76,7 +78,7 @@ class GeoBoundingBox(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    coordinates: tuple[float, float, float, float]
+    coordinates: tuple[Coordinate, Coordinate, Coordinate, Coordinate]
 
     @model_validator(mode="after")
     def bounds_must_be_ordered_and_in_brazil(self) -> "GeoBoundingBox":
@@ -99,7 +101,7 @@ class GeoPolygon(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     type: Literal["Polygon"] = "Polygon"
-    coordinates: list[list[tuple[float, float]]] = Field(min_length=1)
+    coordinates: list[list[tuple[Coordinate, Coordinate]]] = Field(min_length=1)
 
     @model_validator(mode="after")
     def rings_must_be_valid(self) -> "GeoPolygon":
@@ -120,7 +122,7 @@ class GeoMultiPolygon(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     type: Literal["MultiPolygon"] = "MultiPolygon"
-    coordinates: list[list[list[tuple[float, float]]]] = Field(min_length=1)
+    coordinates: list[list[list[tuple[Coordinate, Coordinate]]]] = Field(min_length=1)
 
     @model_validator(mode="after")
     def polygons_must_be_valid(self) -> "GeoMultiPolygon":

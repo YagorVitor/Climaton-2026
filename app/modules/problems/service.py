@@ -1,5 +1,6 @@
 """Materialization, deterministic ranking, retrieval, and human selection."""
 
+import asyncio
 import base64
 import binascii
 import hashlib
@@ -98,9 +99,12 @@ class ProblemService:
         *,
         repository: ProblemRepository,
         clock: Callable[[], datetime] | None = None,
+        automatic_initial_diagnostic: bool = False,
     ) -> None:
         self._repository = repository
         self._clock = clock or (lambda: datetime.now(UTC))
+        self._automatic_initial_diagnostic = automatic_initial_diagnostic
+        self._initial_diagnostic_lock = asyncio.Lock()
 
     async def materialize(self, spec: MaterializationSpec) -> MaterializationRun:
         await self._repository.ensure_ready()
@@ -257,6 +261,12 @@ class ProblemService:
 
     async def top(self, user: UserRecord) -> DiagnosticResponse:
         run = await self._authorized_current_run(user)
+        if self._automatic_initial_diagnostic:
+            from app.modules.problems.initial_diagnostic import ensure_initial_diagnostic
+
+            async with self._initial_diagnostic_lock:
+                await ensure_initial_diagnostic(self, self._repository, user, run)
+            run = await self._authorized_current_run(user)
         if run is None:
             return self._pending_configuration(user.sector)
         if run.status is not DiagnosticStatus.READY:
@@ -394,6 +404,8 @@ class ProblemService:
         seen_scopes: set[tuple[str, str, Sector]] = set()
         runs = await self._repository.list_ready_prioritizations(limit=region_limit * 3)
         for run in runs:
+            if run.weights_version == "governance-gap-v1":
+                continue
             scope_key = (run.jurisdiction.entity_id, run.jurisdiction.mapping_version, run.sector)
             if scope_key in seen_scopes:
                 continue

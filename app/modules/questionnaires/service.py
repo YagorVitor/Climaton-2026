@@ -302,7 +302,9 @@ class QuestionnaireService:
             raise QuestionnaireInvalidStateError
         criteria: list[QuestionnaireCriterionSnapshot] = []
         for item in result.criteria:
-            if item.score is None or item.explanation is None:
+            if item.explanation is None or (
+                item.score is None and run.weights_version != "governance-gap-v1"
+            ):
                 raise QuestionnaireInvalidStateError
             criteria.append(
                 QuestionnaireCriterionSnapshot(
@@ -328,6 +330,8 @@ class QuestionnaireService:
             component_identifier=problem.component_identifier,
             item_identifier=problem.item_identifier,
             description=problem.source_description,
+            source_region_name=problem.jurisdiction.entity_name,
+            source_region_type=problem.jurisdiction.entity_type,
             maturity_status=problem.maturity_status.value,
             rank=result.rank,
             priority_score=result.priority_score,

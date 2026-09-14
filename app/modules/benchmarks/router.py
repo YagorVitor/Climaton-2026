@@ -6,12 +6,15 @@ from fastapi import APIRouter, Depends, Query, status
 
 from app.modules.auth.dependencies import AuthenticatedIdentity, current_admin, current_manager
 from app.modules.benchmarks.dependencies import get_benchmark_service
+from app.modules.benchmarks.models import BenchmarkStatus
 from app.modules.benchmarks.schemas import (
     BenchmarkCaseResponse,
     BenchmarkManagerItem,
     BenchmarkManagerListResponse,
     BenchmarkPublicListResponse,
     BenchmarkPublicPoint,
+    BenchmarkReviewDetail,
+    BenchmarkReviewListResponse,
     BenchmarkReviewRequest,
     BenchmarkSubmissionRequest,
 )
@@ -45,7 +48,11 @@ async def review_benchmark(
 ) -> BenchmarkCaseResponse:
     return BenchmarkCaseResponse.from_record(
         await service.review(
-            identity.user, case_id, decision=payload.decision, comment=payload.review_comment
+            identity.user,
+            case_id,
+            decision=payload.decision,
+            comment=payload.review_comment,
+            public_summary=payload.public_summary,
         )
     )
 
@@ -73,7 +80,10 @@ async def manager_benchmarks(
                 ),
                 similarity_confidence=match.confidence,
                 similarity_explanation=match.explanation,
+                case_title=match.case_title or match.case.public_summary,
+                case_summary=match.case_summary or match.explanation,
                 similarity_ai_run_id=match.ai_run_id,
+                position=match.position,
             )
             for match in cases
         ]
@@ -95,3 +105,23 @@ async def public_benchmarks(
             for point in cases
         ]
     )
+
+
+@router.get("/review/benchmark-cases", response_model=BenchmarkReviewListResponse)
+async def list_benchmarks_for_review(
+    identity: Annotated[AuthenticatedIdentity, Depends(current_admin)],
+    service: Annotated[BenchmarkService, Depends(get_benchmark_service)],
+    status: BenchmarkStatus = BenchmarkStatus.PENDING_REVIEW,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
+) -> BenchmarkReviewListResponse:
+    return await service.list_for_review(status=status, limit=limit, offset=offset)
+
+
+@router.get("/review/benchmark-cases/{case_id}", response_model=BenchmarkReviewDetail)
+async def benchmark_review_detail(
+    case_id: str,
+    identity: Annotated[AuthenticatedIdentity, Depends(current_admin)],
+    service: Annotated[BenchmarkService, Depends(get_benchmark_service)],
+) -> BenchmarkReviewDetail:
+    return await service.review_detail(case_id)

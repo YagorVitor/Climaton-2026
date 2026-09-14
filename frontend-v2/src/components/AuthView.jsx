@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Eye, EyeOff, Leaf, LoaderCircle, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Eye, EyeOff, Leaf, LoaderCircle, ShieldCheck } from './common/Icons'
 import { useState } from 'react'
 import { api, readableError } from '../api'
 import { maskCep, maskCpf, maskPhone } from '../format'
@@ -20,8 +20,8 @@ function Field({ label, children, wide = false, hint }) {
   )
 }
 
-export default function AuthView({ onAuthenticated, onBack }) {
-  const [mode, setMode] = useState('login')
+export default function AuthView({ onAuthenticated, onBack, mode = 'login', onModeChange }) {
+  const setMode = onModeChange
   const [login, setLogin] = useState({ email: '', password: '' })
   const [registration, setRegistration] = useState(initialRegistration)
   const [showPassword, setShowPassword] = useState(false)
@@ -37,7 +37,7 @@ export default function AuthView({ onAuthenticated, onBack }) {
     }
     setBusy(true); setError('')
     try {
-      onAuthenticated(await api.login(login.email.trim(), login.password))
+      await onAuthenticated(await api.login(login.email.trim(), login.password))
     } catch (requestError) {
       setError(readableError(requestError, 'Não foi possível entrar.'))
     } finally { setBusy(false) }
@@ -62,7 +62,11 @@ export default function AuthView({ onAuthenticated, onBack }) {
       setLogin({ email: registration.email.trim(), password: registration.password })
       setRegistration(initialRegistration)
       setMode('login')
-      setNotice('Cadastro criado. Entre para confirmar a jurisdição institucional.')
+      try {
+        await onAuthenticated(await api.login(registration.email.trim(), registration.password))
+      } catch {
+        setNotice('Seu cadastro foi criado. Entre com seu e-mail e senha para continuar.')
+      }
     } catch (requestError) {
       setError(readableError(requestError, 'Não foi possível criar o cadastro.'))
     } finally { setBusy(false) }
@@ -79,23 +83,24 @@ export default function AuthView({ onAuthenticated, onBack }) {
         <Brand inverse />
         <div className="auth-story__copy">
           <span className="eyebrow eyebrow--light"><Leaf size={14} /> Inteligência climática aplicada</span>
-          <h1>Decisões públicas mais claras, rastreáveis e humanas.</h1>
-          <p>Transforme evidências de governança climática em prioridades explicáveis e planos de ação sujeitos à sua decisão.</p>
+          <h1>Da informação<br />à ação climática.</h1>
+          <p>Um espaço para entender a sua região, consultar a IA e construir planos com base em evidências.</p>
+          <ol className="auth-journey"><li><span>01</span><div><strong>Entre e confirme sua região</strong><small>Seu CEP institucional define o contexto.</small></div></li><li><span>02</span><div><strong>Converse com o assistente IA</strong><small>Entenda os dados e veja de onde vêm.</small></div></li><li><span>03</span><div><strong>Avance para um plano</strong><small>Escolha uma prioridade validada e revise a sugestão.</small></div></li></ol>
         </div>
         <div className="auth-proof">
           <ShieldCheck size={19} />
-          <div><strong>Apoio à decisão</strong><span>A IA sugere. O backend valida. O gestor decide.</span></div>
+          <div><strong>A decisão continua com você</strong><span>Interpretações e sugestões sempre sujeitas à sua revisão.</span></div>
         </div>
       </section>
 
       <section className="auth-panel">
-        <button className="auth-back" type="button" onClick={onBack}><ArrowLeft size={16} /> Trocar perfil</button>
+        <button className="auth-back" type="button" onClick={onBack} disabled={busy}>Consultar dados públicos <ArrowRight size={16} /></button>
         <div className={`auth-card ${mode === 'register' ? 'auth-card--wide' : ''}`}>
           <div className="auth-mobile-brand"><Brand /></div>
           <span className="eyebrow">Área do gestor</span>
-          <h2>{mode === 'login' ? 'Bem-vindo de volta' : 'Crie seu acesso institucional'}</h2>
+          <h2>{mode === 'login' ? 'Entre no seu espaço' : 'Crie seu acesso institucional'}</h2>
           <p className="auth-card__lead">
-            {mode === 'login' ? 'Acesse o diagnóstico da sua jurisdição e setor.' : 'O CEP define a jurisdição, que será confirmada após o primeiro acesso.'}
+            {mode === 'login' ? 'Acesse o assistente IA, os dados da sua região e seus planos.' : 'Após o cadastro, você confirma sua região e já pode acessar o assistente.'}
           </p>
           {notice && <div className="notice notice--success">{notice}</div>}
           {error && <div className="notice notice--error" role="alert">{error}</div>}
@@ -113,7 +118,7 @@ export default function AuthView({ onAuthenticated, onBack }) {
                 </div>
               </Field>
               <button className="button button--primary button--large" disabled={busy || insecureContext} title={insecureContext ? 'Use HTTPS para enviar credenciais.' : undefined}>
-                {busy ? <LoaderCircle className="spin" size={18} /> : <>Entrar no painel <ArrowRight size={18} /></>}
+                {busy ? <LoaderCircle className="spin" size={18} /> : <>Entrar <ArrowRight size={18} /></>}
               </button>
             </form>
           ) : (
@@ -137,8 +142,8 @@ export default function AuthView({ onAuthenticated, onBack }) {
               <button className="button button--primary button--large field--wide" disabled={busy || insecureContext} title={insecureContext ? 'Use HTTPS para enviar dados institucionais.' : undefined}>{busy ? <LoaderCircle className="spin" size={18} /> : <>Criar cadastro <ArrowRight size={18} /></>}</button>
             </form>
           )}
-          <button className="auth-switch" type="button" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(''); setNotice('') }}>
-            {mode === 'login' ? 'Ainda não tenho cadastro' : 'Já tenho cadastro'}
+          <button className="auth-switch" type="button" disabled={busy} onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(''); setNotice('') }}>
+            {mode === 'login' ? 'Primeiro acesso? Criar conta' : 'Já tenho conta. Entrar'}
           </button>
         </div>
       </section>

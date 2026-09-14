@@ -98,6 +98,8 @@ class QuestionnaireContextSnapshot(StrictModel):
     source_id: str
     source_type: str
     source_version: str
+    source_region_name: str | None = None
+    source_region_type: str | None = None
 
 
 class QuestionnaireModelInput(StrictModel):

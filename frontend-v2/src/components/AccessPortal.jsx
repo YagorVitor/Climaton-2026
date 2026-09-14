@@ -1,4 +1,4 @@
-import { ArrowRight, Building2, Check, Eye, MapPinned, Sparkles, Users } from 'lucide-react'
+import { ArrowRight, Building2, Check, Eye, MapPinned, Sparkles, Users } from './common/Icons'
 import Brand from './common/Brand'
 
 export default function AccessPortal({ onManager, onCitizen }) {

@@ -18,6 +18,8 @@ from app.modules.action_plans.factory import build_action_plan_service
 from app.modules.action_plans.service import ActionPlanService
 from app.modules.ai.factory import build_diagnostic_ai_service
 from app.modules.ai.service import DiagnosticAiService
+from app.modules.assistant.factory import build_regional_assistant
+from app.modules.assistant.service import RegionalAssistantService
 from app.modules.auth.factory import build_identity_service
 from app.modules.auth.service import IdentityService
 from app.modules.benchmarks.factory import build_benchmark_service
@@ -67,6 +69,7 @@ def create_app(
     chat_service: ChatService | None = None,
     resolution_service: ResolutionService | None = None,
     benchmark_service: BenchmarkService | None = None,
+    regional_assistant: RegionalAssistantService | None = None,
 ) -> FastAPI:
     """Build an application with injectable infrastructure for deterministic tests."""
 
@@ -79,6 +82,15 @@ def create_app(
         worker_tasks: list[asyncio.Task[None]] = []
         await database.connect()
         app.state.database = database
+        app.state.regional_assistant = regional_assistant
+        if (
+            regional_assistant is None
+            and isinstance(database, MongoDatabaseManager)
+            and database.database is not None
+        ):
+            app.state.regional_assistant = build_regional_assistant(
+                runtime_settings, database.database
+            )
         if identity_service is not None:
             app.state.identity_service = identity_service
         elif isinstance(database, MongoDatabaseManager):

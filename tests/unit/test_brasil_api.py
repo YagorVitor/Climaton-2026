@@ -26,13 +26,13 @@ def _provider(
 
 
 async def test_cep_provider_validates_the_official_contract() -> None:
-    transport = httpx2.MockTransport(
-        lambda request: httpx2.Response(
-            200,
-            request=request,
-            json={"cep": "70040900", "state": "DF", "city": "Brasília"},
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        assert str(request.url) == "https://brasilapi.com.br/api/cep/v2/70040900"
+        return httpx2.Response(
+            200, request=request, json={"cep": "70040900", "state": "DF", "city": "Brasília"}
         )
-    )
+
+    transport = httpx2.MockTransport(handler)
 
     address = await _provider(transport).lookup("70040900")
 
@@ -78,5 +78,28 @@ async def test_cep_provider_rejects_invalid_response_contract() -> None:
         lambda request: httpx2.Response(200, request=request, json={"unexpected": True})
     )
 
+    with pytest.raises(CepProviderUnavailableError):
+        await _provider(transport, max_attempts=1).lookup("70040900")
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"cep": "01001000"},
+        {"cep": "abcdefgh"},
+        {"state": "ZZ"},
+        {"city": "   "},
+    ],
+)
+async def test_cep_provider_never_uses_mismatched_or_invalid_location(
+    patch: dict[str, str],
+) -> None:
+    transport = httpx2.MockTransport(
+        lambda request: httpx2.Response(
+            200,
+            request=request,
+            json={"cep": "70040900", "state": "DF", "city": "Brasília", **patch},
+        )
+    )
     with pytest.raises(CepProviderUnavailableError):
         await _provider(transport, max_attempts=1).lookup("70040900")

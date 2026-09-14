@@ -28,8 +28,14 @@ class BenchmarkRepository(Protocol):
         reviewer_id: str,
         comment: str | None,
         reviewed_at: datetime,
+        public_summary: str | None = None,
     ) -> BenchmarkCaseRecord: ...
-    async def list_candidates(self, *, limit: int) -> list[BenchmarkCaseRecord]: ...
+    async def list_for_review(
+        self, *, status: BenchmarkStatus, limit: int, offset: int
+    ) -> list[BenchmarkCaseRecord]: ...
+    async def list_candidates(
+        self, *, limit: int, exclude_manager_id: str | None = None
+    ) -> list[BenchmarkCaseRecord]: ...
     async def list_approved(self, *, limit: int) -> list[BenchmarkCaseRecord]: ...
 
 
@@ -60,7 +66,7 @@ class MongoBenchmarkRepository:
             self._ready = True
 
     async def create(self, case: BenchmarkCaseRecord) -> BenchmarkCaseRecord:
-        document = case.model_dump(mode="json", exclude={"id"})
+        document = case.model_dump(mode="python", exclude={"id"})
         document["_id"] = ObjectId()
         for field in ("resolution_id", "problem_id", "manager_id"):
             identifier = _object_id(str(document[field]))
@@ -95,6 +101,7 @@ class MongoBenchmarkRepository:
         reviewer_id: str,
         comment: str | None,
         reviewed_at: datetime,
+        public_summary: str | None = None,
     ) -> BenchmarkCaseRecord:
         identifier = _object_id(case_id)
         reviewer = _object_id(reviewer_id)
@@ -107,6 +114,7 @@ class MongoBenchmarkRepository:
                     "status": (
                         BenchmarkStatus.APPROVED if approved else BenchmarkStatus.REJECTED
                     ).value,
+                    **({"public_summary": public_summary} if public_summary is not None else {}),
                     "review_comment": comment,
                     "reviewed_by": reviewer,
                     "reviewed_at": reviewed_at,
@@ -119,19 +127,32 @@ class MongoBenchmarkRepository:
             raise BenchmarkNotFoundError
         return _record(document)
 
-    async def list_candidates(self, *, limit: int) -> list[BenchmarkCaseRecord]:
+    async def list_for_review(
+        self, *, status: BenchmarkStatus, limit: int, offset: int
+    ) -> list[BenchmarkCaseRecord]:
         cursor = (
             self._database["benchmark_cases"]
-            .find(
-                {
-                    "status": BenchmarkStatus.APPROVED.value,
-                    "publication_authorized": True,
-                    "contact_authorized": True,
-                }
-            )
-            .sort("reviewed_at", -1)
+            .find({"status": status.value})
+            .sort([("created_at", 1), ("_id", 1)])
+            .skip(offset)
             .limit(limit)
         )
+        return [_record(document) async for document in cursor]
+
+    async def list_candidates(
+        self, *, limit: int, exclude_manager_id: str | None = None
+    ) -> list[BenchmarkCaseRecord]:
+        query: Document = {
+            "status": BenchmarkStatus.APPROVED.value,
+            "publication_authorized": True,
+            "contact_authorized": True,
+        }
+        if exclude_manager_id is not None:
+            identifier = _object_id(exclude_manager_id)
+            if identifier is None:
+                raise ValueError("Invalid manager identifier")
+            query["manager_id"] = {"$ne": identifier}
+        cursor = self._database["benchmark_cases"].find(query).sort("reviewed_at", -1).limit(limit)
         return [_record(document) async for document in cursor]
 
     async def list_approved(self, *, limit: int) -> list[BenchmarkCaseRecord]:
